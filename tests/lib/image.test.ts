@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import sharp from 'sharp';
-import { compressToLimit, ImageTooLargeError } from '../../src/lib/image';
+import { compressToLimit, ImageTooLargeError, processImage } from '../../src/lib/image';
 import { getConfig } from '../../src/lib/config';
 import { DEFAULT_MAX_IMAGE_SIZE, DEFAULT_MAX_UPLOAD_SIZE } from '../../src/lib/limits';
 import { ImageUpload } from '../../src/editor/extensions/image-upload';
+import type { StorageProvider, MediaUploadResult } from '../../src/lib/storage';
 
 /** Noise compresses poorly, so this reliably exceeds a small byte ceiling. */
 async function noisyJpeg(width: number, height: number): Promise<Buffer> {
@@ -73,5 +74,125 @@ describe('size limit configuration', () => {
 
     const fiveMB = 5 * 1024 * 1024;
     expect(fiveMB).toBeLessThanOrEqual(options.maxSize);
+  });
+});
+
+describe('processImage — orphaned upload cleanup', () => {
+  /**
+   * A minimal in-memory StorageProvider whose upload() can be told to fail
+   * for specific filenames, so a derivative-generation failure can be
+   * simulated deterministically without touching real storage. Tracks every
+   * successful upload and every delete call so tests can assert nothing was
+   * left behind.
+   */
+  function fakeStorage(failOn: (filename: string) => boolean) {
+    const uploaded = new Map<string, MediaUploadResult>();
+    const deleted: string[] = [];
+    let counter = 0;
+
+    const provider: StorageProvider = {
+      name: 'gridfs',
+      async upload(file, filename, contentType) {
+        if (failOn(filename)) {
+          throw new Error(`simulated upload failure for ${filename}`);
+        }
+        const key = `mock/${++counter}-${filename}`;
+        const result: MediaUploadResult = {
+          key,
+          url: `http://mock/${key}`,
+          size: file.length,
+          contentType,
+        };
+        uploaded.set(key, result);
+        return result;
+      },
+      async delete(key) {
+        deleted.push(key);
+        uploaded.delete(key);
+      },
+      async list() {
+        return [];
+      },
+    };
+
+    return { provider, uploaded, deleted };
+  }
+
+  // processImage awaits generateResponsiveSizes (Task 8's fix for serverless
+  // runtimes freezing post-response work). That means a derivative failure
+  // now surfaces *after* the compressed original has already been uploaded
+  // but *before* the caller (src/api/media.ts) has recorded anything in
+  // MongoDB. Left alone, that upload is an orphan: no DB row references it,
+  // it never appears in the media library, and there is no way to reclaim it
+  // through the UI even though it counts against the user's storage quota.
+  //
+  // The chosen fix (see src/lib/image.ts) is atomicity: undo every upload
+  // that happened during a failed processImage() call, original included, so
+  // a thrown error means storage is exactly as it was before the call.
+
+  it('deletes the already-uploaded original when a derivative fails afterward', async () => {
+    // 1200px wide so 640/768/1024 all qualify as responsive sizes (they are
+    // each < originalWidth), giving generateResponsiveSizes real work to do.
+    const photo = await sharp({
+      create: { width: 1200, height: 900, channels: 3, background: '#4477aa' },
+    })
+      .jpeg()
+      .toBuffer();
+
+    const { provider, uploaded, deleted } = fakeStorage((filename) =>
+      filename.includes('-640w.webp')
+    );
+
+    await expect(processImage(photo, 'photo.jpg', provider)).rejects.toThrow(
+      /simulated upload failure for photo-640w\.webp/
+    );
+
+    // Nothing survives: original + thumb + the two derivatives that did
+    // succeed (768w, 1024w) before the batch was judged a failure.
+    expect(uploaded.size).toBe(0);
+    expect(deleted.length).toBe(4);
+  });
+
+  it('also removes sibling derivatives that succeeded before a later one failed', async () => {
+    const photo = await sharp({
+      create: { width: 1200, height: 900, channels: 3, background: '#4477aa' },
+    })
+      .jpeg()
+      .toBuffer();
+
+    // Fail only the last-qualifying derivative (1024w) so 640w, 768w and the
+    // thumbnail land first and must be cleaned up too, not just the original.
+    const { provider, uploaded, deleted } = fakeStorage((filename) =>
+      filename.includes('-1024w.webp')
+    );
+
+    await expect(processImage(photo, 'photo.jpg', provider)).rejects.toThrow(
+      /simulated upload failure for photo-1024w\.webp/
+    );
+
+    expect(uploaded.size).toBe(0);
+    // original + 640w + 768w + thumb = 4 successful uploads, all rolled back.
+    expect(deleted.length).toBe(4);
+  });
+
+  it('leaves nothing behind when the original upload itself fails', async () => {
+    const photo = await sharp({
+      create: { width: 400, height: 300, channels: 3, background: '#4477aa' },
+    })
+      .jpeg()
+      .toBuffer();
+
+    // Fail the original (base .webp) upload before any derivative work starts.
+    const { provider, uploaded, deleted } = fakeStorage(
+      (filename) => filename === 'photo.webp'
+    );
+
+    await expect(processImage(photo, 'photo.jpg', provider)).rejects.toThrow(
+      /simulated upload failure for photo\.webp/
+    );
+
+    // Nothing was ever uploaded, so there is nothing to clean up.
+    expect(uploaded.size).toBe(0);
+    expect(deleted.length).toBe(0);
   });
 });

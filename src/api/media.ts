@@ -1,7 +1,7 @@
 import { createMedia, deleteMedia, listMedia } from '../lib/db';
-import { R2StorageProvider } from '../lib/storage';
-import { processImage } from '../lib/image';
-import { getEnvConfig, isR2Configured } from '../lib/config';
+import { getStorageProvider } from '../lib/storage';
+import { processImage, ImageTooLargeError } from '../lib/image';
+import { getConfig } from '../lib/config';
 import {
   jsonSuccess,
   jsonError,
@@ -49,18 +49,15 @@ export async function POST(request: Request) {
       return jsonError('MISSING_FILE', 'File is required');
     }
 
-    if (!isR2Configured()) {
-      return jsonError(
-        'STORAGE_NOT_CONFIGURED',
-        'Image upload requires Cloudflare R2. Set R2 environment variables to enable uploads.',
-        503
-      );
-    }
+    const config = getConfig();
+    const { maxUploadSize, maxImageSize } = config.editor;
 
-    const env = getEnvConfig();
-    const maxSize = 10 * 1024 * 1024; // 10MB
-    if (file.size > maxSize) {
-      return jsonError('FILE_TOO_LARGE', 'File must be under 10MB');
+    if (file.size > maxUploadSize) {
+      return jsonError(
+        'FILE_TOO_LARGE',
+        `File must be under ${Math.round(maxUploadSize / 1024 / 1024)}MB`,
+        413
+      );
     }
 
     const allowedTypes = [
@@ -75,8 +72,17 @@ export async function POST(request: Request) {
       return jsonError('INVALID_TYPE', `Allowed types: ${allowedTypes.join(', ')}`);
     }
 
+    // SVG bypasses the compression ladder — sharp cannot usefully shrink it.
+    if (file.type === 'image/svg+xml' && file.size > maxImageSize) {
+      return jsonError(
+        'FILE_TOO_LARGE',
+        `SVG must be under ${Math.round(maxImageSize / 1024 / 1024)}MB`,
+        413
+      );
+    }
+
     const buffer = Buffer.from(await file.arrayBuffer());
-    const storage = new R2StorageProvider();
+    const storage = getStorageProvider();
 
     const isImage = file.type.startsWith('image/') && file.type !== 'image/svg+xml';
     let uploadResult;
@@ -84,10 +90,22 @@ export async function POST(request: Request) {
     let height: number | undefined;
 
     if (isImage) {
-      const processed = await processImage(buffer, file.name, storage);
-      uploadResult = processed.original;
-      width = processed.width;
-      height = processed.height;
+      try {
+        const processed = await processImage(buffer, file.name, storage);
+        uploadResult = processed.original;
+        width = processed.width;
+        height = processed.height;
+      } catch (error) {
+        if (error instanceof ImageTooLargeError) {
+          return jsonError(
+            'IMAGE_TOO_LARGE',
+            `Could not compress this image below ${Math.round(error.limitBytes / 1024 / 1024)}MB ` +
+              `(best achieved ${Math.round(error.achievedBytes / 1024)}KB). Try a smaller image.`,
+            422
+          );
+        }
+        throw error;
+      }
     } else {
       uploadResult = await storage.upload(buffer, file.name, file.type);
     }
@@ -99,7 +117,8 @@ export async function POST(request: Request) {
       size: uploadResult.size,
       width,
       height,
-      r2Key: uploadResult.key,
+      storageKey: uploadResult.key,
+      provider: storage.name,
       url: uploadResult.url,
       alt: (formData.get('alt') as string) || '',
       caption: (formData.get('caption') as string) || '',
@@ -125,10 +144,10 @@ export async function DELETE(request: Request) {
     const media = await deleteMedia(id);
     if (!media) return jsonError('NOT_FOUND', 'Media not found', 404);
 
-    // Delete from R2
-    const storage = new R2StorageProvider();
-    await storage.delete(media.r2Key).catch((err) => {
-      console.error('[blogpanel] Failed to delete from R2:', err);
+    // Delete from whichever backend holds it
+    const storage = getStorageProvider();
+    await storage.delete(media.storageKey).catch((err) => {
+      console.error('[blogpanel] Failed to delete stored object:', err);
     });
 
     return jsonSuccess({ deleted: true });

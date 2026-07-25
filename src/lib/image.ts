@@ -75,7 +75,33 @@ export async function processImage(
   // Awaited, not fire-and-forget: serverless runtimes may freeze the process
   // once the response is returned, which would silently drop these writes and
   // leave the media library showing broken thumbnails.
-  await generateResponsiveSizes(file, webpFilename, storage, metadata.width || 0);
+  //
+  // A consequence of awaiting: a derivative failure now surfaces here, after
+  // `original` has already landed in storage but before the caller has had a
+  // chance to record it anywhere. Left alone, that upload becomes an orphan —
+  // it counts against quota, and nothing (not even this module) has a
+  // reference to it once the exception unwinds past this function.
+  //
+  // We choose atomicity over partial success: on any derivative failure, undo
+  // the original upload (best-effort) and rethrow, so a failed processImage()
+  // call never leaves storage holding an object nothing points to. The
+  // alternative — record the DB row before generating derivatives — was
+  // rejected because it trades an invisible-but-harmless storage orphan for a
+  // *visible*, permanently broken media row (missing responsive sizes/
+  // thumbnail), which is worse: it ships silently to the media library and to
+  // any post that references it, whereas atomic failure just asks the user to
+  // retry the upload.
+  try {
+    await generateResponsiveSizes(file, webpFilename, storage, metadata.width || 0);
+  } catch (error) {
+    await storage.delete(original.key).catch((cleanupError) => {
+      console.error(
+        '[blogpanel] Failed to clean up orphaned upload after derivative generation failed:',
+        cleanupError
+      );
+    });
+    throw error;
+  }
 
   return {
     original,
@@ -95,26 +121,39 @@ async function generateResponsiveSizes(
 
   const sizes = RESPONSIVE_SIZES.filter((s) => s < originalWidth);
 
-  await Promise.all(
-    sizes.map(async (width) => {
-      const resized = await sharp(file)
-        .resize(width)
-        .webp({ quality: 80 })
-        .toBuffer();
+  const uploadSize = async (width: number): Promise<MediaUploadResult> => {
+    const resized = await sharp(file).resize(width).webp({ quality: 80 }).toBuffer();
+    const sizedFilename = filename.replace('.webp', `-${width}w.webp`);
+    return storage.upload(resized, sizedFilename, 'image/webp');
+  };
 
-      const sizedFilename = filename.replace('.webp', `-${width}w.webp`);
-      await storage.upload(resized, sizedFilename, 'image/webp');
-    })
+  const uploadThumbnail = async (): Promise<MediaUploadResult> => {
+    const thumb = await sharp(file)
+      .resize(200, 200, { fit: 'cover' })
+      .webp({ quality: 70 })
+      .toBuffer();
+    const thumbFilename = filename.replace('.webp', '-thumb.webp');
+    return storage.upload(thumb, thumbFilename, 'image/webp');
+  };
+
+  // allSettled (not all) so every derivative attempt runs to completion before
+  // we decide pass/fail — otherwise a fast rejection could resolve this
+  // function's promise while sibling uploads are still in flight, and any
+  // that land afterward would themselves become untracked orphans.
+  const results = await Promise.allSettled([...sizes.map(uploadSize), uploadThumbnail()]);
+
+  const failures = results.filter(
+    (r): r is PromiseRejectedResult => r.status === 'rejected'
   );
 
-  // Generate thumbnail
-  const thumb = await sharp(file)
-    .resize(200, 200, { fit: 'cover' })
-    .webp({ quality: 70 })
-    .toBuffer();
-
-  const thumbFilename = filename.replace('.webp', '-thumb.webp');
-  await storage.upload(thumb, thumbFilename, 'image/webp');
+  if (failures.length > 0) {
+    const succeeded = results.filter(
+      (r): r is PromiseFulfilledResult<MediaUploadResult> => r.status === 'fulfilled'
+    );
+    // Best-effort: undo whichever derivatives did land before the failure.
+    await Promise.allSettled(succeeded.map((r) => storage.delete(r.value.key)));
+    throw failures[0].reason;
+  }
 }
 
 function getMimeType(filename: string): string {
