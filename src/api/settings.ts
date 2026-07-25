@@ -10,7 +10,7 @@ export async function GET(request: Request) {
     const settings = await getSettings();
     return jsonSuccess(settings);
   } catch (error) {
-    console.error('[nextblogkit] GET /settings error:', error);
+    console.error('[blogpanel] GET /settings error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to fetch settings', 500);
   }
 }
@@ -31,7 +31,7 @@ export async function PUT(request: Request) {
     const settings = await updateSettings(parsed.data);
     return jsonSuccess(settings);
   } catch (error) {
-    console.error('[nextblogkit] PUT /settings error:', error);
+    console.error('[blogpanel] PUT /settings error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to update settings', 500);
   }
 }

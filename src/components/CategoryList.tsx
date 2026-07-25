@@ -22,17 +22,17 @@ export function CategoryList({
   if (categories.length === 0) return null;
 
   return (
-    <div className={`nbk-category-list ${className}`}>
-      <h3 className="nbk-category-list-title">Categories</h3>
-      <ul className="nbk-category-items">
+    <div className={`nbp-category-list ${className}`}>
+      <h3 className="nbp-category-list-title">Categories</h3>
+      <ul className="nbp-category-items">
         {categories.map((cat) => (
-          <li key={cat.slug} className="nbk-category-item">
+          <li key={cat.slug} className="nbp-category-item">
             <a
               href={`${basePath}/category/${cat.slug}`}
-              className={`nbk-category-btn ${activeCategory === cat.slug ? 'active' : ''}`}
+              className={`nbp-category-btn ${activeCategory === cat.slug ? 'active' : ''}`}
             >
               {cat.name}
-              <span className="nbk-category-count">{cat.postCount}</span>
+              <span className="nbp-category-count">{cat.postCount}</span>
             </a>
           </li>
         ))}

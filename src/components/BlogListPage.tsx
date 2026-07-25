@@ -49,21 +49,21 @@ export function BlogListPage({
   return (
     <>
       {slots?.header}
-      <div className={`nbk-blog-list ${className}`}>
-        <div className="nbk-blog-header">
+      <div className={`nbp-blog-list ${className}`}>
+        <div className="nbp-blog-header">
           {showSearch && <BlogSearch apiPath={apiPath} />}
         </div>
 
         {slots?.beforePosts}
 
-        <div className="nbk-blog-layout">
-          <div className="nbk-blog-main">
+        <div className="nbp-blog-layout">
+          <div className="nbp-blog-main">
             {posts.length === 0 ? (
-              <div className="nbk-empty-state">
+              <div className="nbp-empty-state">
                 <p>No posts found.</p>
               </div>
             ) : (
-              <div className={`nbk-posts-${layout}`}>
+              <div className={`nbp-posts-${layout}`}>
                 {posts.map((post) =>
                   slots?.renderCard ? (
                     slots.renderCard(post)
@@ -90,7 +90,7 @@ export function BlogListPage({
           </div>
 
           {slots?.sidebar || (showCategories && categories.length > 0 && (
-            <aside className="nbk-blog-sidebar">
+            <aside className="nbp-blog-sidebar">
               <CategoryList
                 categories={categories}
                 activeCategory={activeCategory}

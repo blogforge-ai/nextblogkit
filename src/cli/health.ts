@@ -1,6 +1,6 @@
 export async function health() {
   console.log('');
-  console.log('  NextBlogKit — Health Check');
+  console.log('  Next BlogPanel — Health Check');
   console.log('');
 
   let allPassed = true;

@@ -32,7 +32,7 @@ export async function GET(request: Request) {
       totalPages: Math.ceil(result.total / limit),
     });
   } catch (error) {
-    console.error('[nextblogkit] GET /media error:', error);
+    console.error('[blogpanel] GET /media error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to fetch media', 500);
   }
 }
@@ -108,7 +108,7 @@ export async function POST(request: Request) {
 
     return jsonSuccess(media, undefined, 201);
   } catch (error) {
-    console.error('[nextblogkit] POST /media error:', error);
+    console.error('[blogpanel] POST /media error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to upload media', 500);
   }
 }
@@ -128,12 +128,12 @@ export async function DELETE(request: Request) {
     // Delete from R2
     const storage = new R2StorageProvider();
     await storage.delete(media.r2Key).catch((err) => {
-      console.error('[nextblogkit] Failed to delete from R2:', err);
+      console.error('[blogpanel] Failed to delete from R2:', err);
     });
 
     return jsonSuccess({ deleted: true });
   } catch (error) {
-    console.error('[nextblogkit] DELETE /media error:', error);
+    console.error('[blogpanel] DELETE /media error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to delete media', 500);
   }
 }

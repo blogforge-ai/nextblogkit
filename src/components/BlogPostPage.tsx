@@ -41,7 +41,7 @@ export function BlogPostPage({
   slots,
 }: BlogPostPageProps) {
   if (!post) {
-    return <div className="nbk-not-found">Post not found</div>;
+    return <div className="nbp-not-found">Post not found</div>;
   }
 
   // Extract headings from HTML for TOC
@@ -108,7 +108,7 @@ export function BlogPostPage({
 
   // Extract FAQ items from content HTML for FAQPage schema
   const faqItems: { question: string; answer: string }[] = [];
-  const faqRegex = /<div[^>]*class="nbk-faq-question"[^>]*>(.*?)<\/div>\s*<div[^>]*class="nbk-faq-answer"[^>]*>(.*?)<\/div>/gis;
+  const faqRegex = /<div[^>]*class="nbp-faq-question"[^>]*>(.*?)<\/div>\s*<div[^>]*class="nbp-faq-answer"[^>]*>(.*?)<\/div>/gis;
   let faqMatch;
   while ((faqMatch = faqRegex.exec(post.contentHTML || '')) !== null) {
     faqItems.push({
@@ -144,7 +144,7 @@ export function BlogPostPage({
         />
       )}
       {slots?.header}
-      <article className={`nbk-post ${hasSidebarTOC ? 'nbk-post-with-toc' : ''} ${className}`}>
+      <article className={`nbp-post ${hasSidebarTOC ? 'nbp-post-with-toc' : ''} ${className}`}>
         {showReadingProgress && <ReadingProgressBar />}
 
         <BreadcrumbNav
@@ -158,62 +158,62 @@ export function BlogPostPage({
           ]}
         />
 
-        <header className="nbk-post-header">
+        <header className="nbp-post-header">
           {post.categories?.length > 0 && (
-            <div className="nbk-post-categories">
+            <div className="nbp-post-categories">
               {post.categories.map((cat: string) => (
-                <a key={cat} href={`${basePath}/category/${cat}`} className="nbk-post-category">
+                <a key={cat} href={`${basePath}/category/${cat}`} className="nbp-post-category">
                   {cat}
                 </a>
               ))}
             </div>
           )}
-          <h1 className="nbk-post-title">{post.title}</h1>
-          <div className="nbk-post-meta">
+          <h1 className="nbp-post-title">{post.title}</h1>
+          <div className="nbp-post-meta">
             {post.author?.avatar && (
-              <img src={post.author.avatar} alt={post.author.name} className="nbk-post-avatar" />
+              <img src={post.author.avatar} alt={post.author.name} className="nbp-post-avatar" />
             )}
-            <span className="nbk-post-author">{post.author?.name}</span>
+            <span className="nbp-post-author">{post.author?.name}</span>
             {date && (
               <>
-                <span className="nbk-post-sep">&middot;</span>
-                <time className="nbk-post-date" dateTime={String(post.publishedAt)}>
+                <span className="nbp-post-sep">&middot;</span>
+                <time className="nbp-post-date" dateTime={String(post.publishedAt)}>
                   {date}
                 </time>
               </>
             )}
-            <span className="nbk-post-sep">&middot;</span>
-            <span className="nbk-post-reading-time">{post.readingTime} min read</span>
+            <span className="nbp-post-sep">&middot;</span>
+            <span className="nbp-post-reading-time">{post.readingTime} min read</span>
           </div>
         </header>
 
         {post.coverImage?.url && (
-          <div className="nbk-post-cover">
+          <div className="nbp-post-cover">
             <img
               src={post.coverImage.url}
               alt={post.coverImage.alt || post.title}
-              className="nbk-post-cover-img"
+              className="nbp-post-cover-img"
             />
           </div>
         )}
 
         {hasTOC && tocPosition === 'top' && (
-          <div className="nbk-post-toc-inline">
+          <div className="nbp-post-toc-inline">
             <TableOfContentsComponent headings={headings} />
           </div>
         )}
 
         {slots?.beforeContent}
 
-        <div className="nbk-post-layout">
+        <div className="nbp-post-layout">
           {hasSidebarTOC && (
-            <aside className="nbk-post-toc-sidebar">
+            <aside className="nbp-post-toc-sidebar">
               <TableOfContentsComponent headings={headings} />
             </aside>
           )}
 
           <div
-            className="nbk-post-content"
+            className="nbp-post-content"
             dangerouslySetInnerHTML={{ __html: post.contentHTML || '' }}
           />
         </div>
@@ -221,9 +221,9 @@ export function BlogPostPage({
         {slots?.afterContent}
 
         {post.tags?.length > 0 && (
-          <div className="nbk-post-tags">
+          <div className="nbp-post-tags">
             {post.tags.map((tag: string) => (
-              <a key={tag} href={`${basePath}?tag=${tag}`} className="nbk-tag">
+              <a key={tag} href={`${basePath}?tag=${tag}`} className="nbp-tag">
                 #{tag}
               </a>
             ))}
@@ -239,9 +239,9 @@ export function BlogPostPage({
         )}
 
         {showRelatedPosts && relatedPosts.length > 0 && (
-          <section className="nbk-related">
-            <h2 className="nbk-related-title">Related Posts</h2>
-            <div className="nbk-related-grid">
+          <section className="nbp-related">
+            <h2 className="nbp-related-title">Related Posts</h2>
+            <div className="nbp-related-grid">
               {relatedPosts.map((p) => (
                 <BlogCard key={String(p._id || p.slug)} post={p} basePath={basePath} />
               ))}

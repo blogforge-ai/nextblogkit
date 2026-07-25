@@ -82,25 +82,25 @@ export function PostList() {
 
   const statusBadge = (status: string) => {
     const colors: Record<string, string> = {
-      published: 'nbk-badge-green',
-      draft: 'nbk-badge-yellow',
-      scheduled: 'nbk-badge-blue',
-      archived: 'nbk-badge-gray',
+      published: 'nbp-badge-green',
+      draft: 'nbp-badge-yellow',
+      scheduled: 'nbp-badge-blue',
+      archived: 'nbp-badge-gray',
     };
-    return <span className={`nbk-badge ${colors[status] || 'nbk-badge-gray'}`}>{status}</span>;
+    return <span className={`nbp-badge ${colors[status] || 'nbp-badge-gray'}`}>{status}</span>;
   };
 
   return (
-    <div className="nbk-post-list">
-      <div className="nbk-page-header">
-        <h1 className="nbk-page-title">Posts</h1>
-        <a href="/admin/blog/new" className="nbk-btn nbk-btn-primary">
+    <div className="nbp-post-list">
+      <div className="nbp-page-header">
+        <h1 className="nbp-page-title">Posts</h1>
+        <a href="/admin/blog/new" className="nbp-btn nbp-btn-primary">
           New Post
         </a>
       </div>
 
       {/* Filters */}
-      <div className="nbk-filters">
+      <div className="nbp-filters">
         <input
           type="text"
           placeholder="Search posts..."
@@ -109,7 +109,7 @@ export function PostList() {
             setSearchQuery(e.target.value);
             setPage(1);
           }}
-          className="nbk-input nbk-search-input"
+          className="nbp-input nbp-search-input"
         />
         <select
           value={statusFilter}
@@ -117,7 +117,7 @@ export function PostList() {
             setStatusFilter(e.target.value);
             setPage(1);
           }}
-          className="nbk-select"
+          className="nbp-select"
         >
           <option value="">All Statuses</option>
           <option value="published">Published</option>
@@ -127,15 +127,15 @@ export function PostList() {
         </select>
 
         {selected.size > 0 && (
-          <div className="nbk-bulk-actions">
+          <div className="nbp-bulk-actions">
             <span>{selected.size} selected</span>
-            <button onClick={() => handleBulkAction('publish')} className="nbk-btn nbk-btn-sm">
+            <button onClick={() => handleBulkAction('publish')} className="nbp-btn nbp-btn-sm">
               Publish
             </button>
-            <button onClick={() => handleBulkAction('draft')} className="nbk-btn nbk-btn-sm">
+            <button onClick={() => handleBulkAction('draft')} className="nbp-btn nbp-btn-sm">
               Unpublish
             </button>
-            <button onClick={() => handleBulkAction('archive')} className="nbk-btn nbk-btn-sm nbk-btn-danger">
+            <button onClick={() => handleBulkAction('archive')} className="nbp-btn nbp-btn-sm nbp-btn-danger">
               Archive
             </button>
           </div>
@@ -144,19 +144,19 @@ export function PostList() {
 
       {/* Table */}
       {loading ? (
-        <div className="nbk-loading">Loading posts...</div>
+        <div className="nbp-loading">Loading posts...</div>
       ) : posts.length === 0 ? (
-        <div className="nbk-empty-state">
+        <div className="nbp-empty-state">
           <p>No posts found.</p>
-          <a href="/admin/blog/new" className="nbk-btn nbk-btn-primary">
+          <a href="/admin/blog/new" className="nbp-btn nbp-btn-primary">
             Create your first post
           </a>
         </div>
       ) : (
-        <table className="nbk-table">
+        <table className="nbp-table">
           <thead>
             <tr>
-              <th className="nbk-th-checkbox">
+              <th className="nbp-th-checkbox">
                 <input
                   type="checkbox"
                   checked={selected.size === posts.length}
@@ -193,10 +193,10 @@ export function PostList() {
                   />
                 </td>
                 <td>
-                  <a href={`/admin/blog/${post._id}/edit`} className="nbk-post-title-link">
+                  <a href={`/admin/blog/${post._id}/edit`} className="nbp-post-title-link">
                     {post.title}
                   </a>
-                  <div className="nbk-post-slug">/{post.slug}</div>
+                  <div className="nbp-post-slug">/{post.slug}</div>
                 </td>
                 <td>{statusBadge(post.status)}</td>
                 <td>{post.categories.join(', ') || '—'}</td>
@@ -207,21 +207,21 @@ export function PostList() {
                   ).toLocaleDateString()}
                 </td>
                 <td>
-                  <div className="nbk-actions">
-                    <a href={`/admin/blog/${post._id}/edit`} className="nbk-btn nbk-btn-sm">
+                  <div className="nbp-actions">
+                    <a href={`/admin/blog/${post._id}/edit`} className="nbp-btn nbp-btn-sm">
                       Edit
                     </a>
                     <a
                       href={`${getBasePath()}/${post.slug}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="nbk-btn nbk-btn-sm"
+                      className="nbp-btn nbp-btn-sm"
                     >
                       View
                     </a>
                     <button
                       onClick={() => handleDelete(post._id)}
-                      className="nbk-btn nbk-btn-sm nbk-btn-danger"
+                      className="nbp-btn nbp-btn-sm nbp-btn-danger"
                     >
                       Delete
                     </button>
@@ -235,11 +235,11 @@ export function PostList() {
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="nbk-pagination-admin">
+        <div className="nbp-pagination-admin">
           <button
             onClick={() => setPage(page - 1)}
             disabled={page <= 1}
-            className="nbk-btn nbk-btn-sm"
+            className="nbp-btn nbp-btn-sm"
           >
             Previous
           </button>
@@ -249,7 +249,7 @@ export function PostList() {
           <button
             onClick={() => setPage(page + 1)}
             disabled={page >= totalPages}
-            className="nbk-btn nbk-btn-sm"
+            className="nbp-btn nbp-btn-sm"
           >
             Next
           </button>

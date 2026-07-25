@@ -1,24 +1,24 @@
 import { z } from 'zod';
-import type { NextBlogKitConfig } from './types';
+import type { BlogPanelConfig } from './types';
 
 const envSchema = z.object({
   // Required
-  NEXTBLOGKIT_MONGODB_URI: z.string().min(1, 'MongoDB URI is required'),
-  NEXTBLOGKIT_API_KEY: z.string().min(32, 'API key must be at least 32 characters'),
+  BLOGPANEL_MONGODB_URI: z.string().min(1, 'MongoDB URI is required'),
+  BLOGPANEL_API_KEY: z.string().min(32, 'API key must be at least 32 characters'),
 
   // Optional — Database name (defaults to the database in your connection URI)
-  NEXTBLOGKIT_MONGODB_DB: z.string().optional(),
+  BLOGPANEL_MONGODB_DB: z.string().optional(),
 
   // Optional — Cloudflare R2 (image storage)
-  NEXTBLOGKIT_R2_ACCOUNT_ID: z.string().optional(),
-  NEXTBLOGKIT_R2_ACCESS_KEY: z.string().optional(),
-  NEXTBLOGKIT_R2_SECRET_KEY: z.string().optional(),
-  NEXTBLOGKIT_R2_BUCKET: z.string().optional(),
-  NEXTBLOGKIT_R2_PUBLIC_URL: z.string().optional(),
+  BLOGPANEL_R2_ACCOUNT_ID: z.string().optional(),
+  BLOGPANEL_R2_ACCESS_KEY: z.string().optional(),
+  BLOGPANEL_R2_SECRET_KEY: z.string().optional(),
+  BLOGPANEL_R2_BUCKET: z.string().optional(),
+  BLOGPANEL_R2_PUBLIC_URL: z.string().optional(),
 
   // Optional — Site info (defaults provided)
-  NEXTBLOGKIT_SITE_URL: z.string().optional().default(''),
-  NEXTBLOGKIT_SITE_NAME: z.string().optional().default('Blog'),
+  BLOGPANEL_SITE_URL: z.string().optional().default(''),
+  BLOGPANEL_SITE_NAME: z.string().optional().default('Blog'),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
@@ -31,7 +31,7 @@ export function getEnvConfig(): EnvConfig {
   const result = envSchema.safeParse(process.env);
   if (!result.success) {
     const missing = result.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`);
-    throw new Error(`NextBlogKit configuration error:\n${missing.join('\n')}`);
+    throw new Error(`Next BlogPanel configuration error:\n${missing.join('\n')}`);
   }
 
   cachedEnv = result.data;
@@ -41,15 +41,15 @@ export function getEnvConfig(): EnvConfig {
 export function isR2Configured(): boolean {
   const env = getEnvConfig();
   return !!(
-    env.NEXTBLOGKIT_R2_ACCOUNT_ID &&
-    env.NEXTBLOGKIT_R2_ACCESS_KEY &&
-    env.NEXTBLOGKIT_R2_SECRET_KEY &&
-    env.NEXTBLOGKIT_R2_BUCKET &&
-    env.NEXTBLOGKIT_R2_PUBLIC_URL
+    env.BLOGPANEL_R2_ACCOUNT_ID &&
+    env.BLOGPANEL_R2_ACCESS_KEY &&
+    env.BLOGPANEL_R2_SECRET_KEY &&
+    env.BLOGPANEL_R2_BUCKET &&
+    env.BLOGPANEL_R2_PUBLIC_URL
   );
 }
 
-const defaultConfig: NextBlogKitConfig = {
+const defaultConfig: BlogPanelConfig = {
   basePath: '/blog',
   adminPath: '/admin/blog',
   apiPath: '/api/blog',
@@ -102,33 +102,33 @@ const defaultConfig: NextBlogKitConfig = {
   theme: {
     darkMode: true,
     variables: {
-      '--nbk-primary': '#2563eb',
-      '--nbk-primary-hover': '#1d4ed8',
-      '--nbk-text': '#1f2937',
-      '--nbk-text-muted': '#6b7280',
-      '--nbk-bg': '#ffffff',
-      '--nbk-bg-secondary': '#f9fafb',
-      '--nbk-card-bg': '#ffffff',
-      '--nbk-border': '#e5e7eb',
-      '--nbk-radius': '0.5rem',
-      '--nbk-font-heading': '"Inter", system-ui, sans-serif',
-      '--nbk-font-body': '"Inter", system-ui, sans-serif',
-      '--nbk-font-code': '"JetBrains Mono", "Fira Code", monospace',
+      '--nbp-primary': '#2563eb',
+      '--nbp-primary-hover': '#1d4ed8',
+      '--nbp-text': '#1f2937',
+      '--nbp-text-muted': '#6b7280',
+      '--nbp-bg': '#ffffff',
+      '--nbp-bg-secondary': '#f9fafb',
+      '--nbp-card-bg': '#ffffff',
+      '--nbp-border': '#e5e7eb',
+      '--nbp-radius': '0.5rem',
+      '--nbp-font-heading': '"Inter", system-ui, sans-serif',
+      '--nbp-font-body': '"Inter", system-ui, sans-serif',
+      '--nbp-font-code': '"JetBrains Mono", "Fira Code", monospace',
     },
   },
   hooks: {},
 };
 
-let cachedConfig: NextBlogKitConfig | null = null;
+let cachedConfig: BlogPanelConfig | null = null;
 
-export function defineConfig(config: Partial<NextBlogKitConfig>): Partial<NextBlogKitConfig> {
+export function defineConfig(config: Partial<BlogPanelConfig>): Partial<BlogPanelConfig> {
   return config;
 }
 
-export function getConfig(userConfig?: Partial<NextBlogKitConfig>): NextBlogKitConfig {
+export function getConfig(userConfig?: Partial<BlogPanelConfig>): BlogPanelConfig {
   if (cachedConfig && !userConfig) return cachedConfig;
 
-  const merged: NextBlogKitConfig = {
+  const merged: BlogPanelConfig = {
     ...defaultConfig,
     ...userConfig,
     editor: { ...defaultConfig.editor, ...userConfig?.editor },
@@ -156,16 +156,16 @@ export function getBlogConfig() {
 
   return {
     ...config,
-    siteUrl: env.NEXTBLOGKIT_SITE_URL,
-    siteName: env.NEXTBLOGKIT_SITE_NAME,
+    siteUrl: env.BLOGPANEL_SITE_URL,
+    siteName: env.BLOGPANEL_SITE_NAME,
     metadata: {
-      title: `Blog | ${env.NEXTBLOGKIT_SITE_NAME}`,
-      description: `Latest posts from ${env.NEXTBLOGKIT_SITE_NAME}`,
+      title: `Blog | ${env.BLOGPANEL_SITE_NAME}`,
+      description: `Latest posts from ${env.BLOGPANEL_SITE_NAME}`,
       openGraph: {
-        title: `Blog | ${env.NEXTBLOGKIT_SITE_NAME}`,
-        description: `Latest posts from ${env.NEXTBLOGKIT_SITE_NAME}`,
-        url: `${env.NEXTBLOGKIT_SITE_URL}${config.basePath}`,
-        siteName: env.NEXTBLOGKIT_SITE_NAME,
+        title: `Blog | ${env.BLOGPANEL_SITE_NAME}`,
+        description: `Latest posts from ${env.BLOGPANEL_SITE_NAME}`,
+        url: `${env.BLOGPANEL_SITE_URL}${config.basePath}`,
+        siteName: env.BLOGPANEL_SITE_NAME,
         type: 'website',
       },
     },

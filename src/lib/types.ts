@@ -327,7 +327,7 @@ export interface SEOScore {
 // Config Types
 // ============================================================
 
-export interface NextBlogKitConfig {
+export interface BlogPanelConfig {
   basePath: string;
   adminPath: string;
   apiPath: string;

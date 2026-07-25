@@ -14,7 +14,7 @@ export async function generateRSSFeed(fullContent = false): Promise<string> {
 
   const items = publishedPosts
     .map((post) => {
-      const postUrl = `${env.NEXTBLOGKIT_SITE_URL}${config.basePath}/${post.slug}`;
+      const postUrl = `${env.BLOGPANEL_SITE_URL}${config.basePath}/${post.slug}`;
       const content = fullContent ? post.contentHTML : post.excerpt;
       const pubDate = post.publishedAt
         ? new Date(post.publishedAt).toUTCString()
@@ -44,12 +44,12 @@ export async function generateRSSFeed(fullContent = false): Promise<string> {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/">
   <channel>
-    <title>${escapeXml(env.NEXTBLOGKIT_SITE_NAME)} Blog</title>
-    <link>${escapeXml(env.NEXTBLOGKIT_SITE_URL)}${config.basePath}</link>
-    <description>Latest posts from ${escapeXml(env.NEXTBLOGKIT_SITE_NAME)}</description>
+    <title>${escapeXml(env.BLOGPANEL_SITE_NAME)} Blog</title>
+    <link>${escapeXml(env.BLOGPANEL_SITE_URL)}${config.basePath}</link>
+    <description>Latest posts from ${escapeXml(env.BLOGPANEL_SITE_NAME)}</description>
     <language>en</language>
     <lastBuildDate>${buildDate}</lastBuildDate>
-    <atom:link href="${escapeXml(env.NEXTBLOGKIT_SITE_URL)}/api/blog/rss.xml" rel="self" type="application/rss+xml" />
+    <atom:link href="${escapeXml(env.BLOGPANEL_SITE_URL)}/api/blog/rss.xml" rel="self" type="application/rss+xml" />
 ${items}
   </channel>
 </rss>`;

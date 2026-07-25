@@ -106,42 +106,42 @@ export function CategoryManager() {
   };
 
   return (
-    <div className="nbk-category-manager">
-      <h1 className="nbk-page-title">Categories</h1>
+    <div className="nbp-category-manager">
+      <h1 className="nbp-page-title">Categories</h1>
 
       {/* Form */}
-      <div className="nbk-category-form">
+      <div className="nbp-category-form">
         <h3>{editingId ? 'Edit Category' : 'Add Category'}</h3>
-        {error && <div className="nbk-error">{error}</div>}
-        <div className="nbk-form-row">
+        {error && <div className="nbp-error">{error}</div>}
+        <div className="nbp-form-row">
           <input
             type="text"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="nbk-input"
+            className="nbp-input"
             placeholder="Category name"
           />
           <input
             type="text"
             value={slug}
             onChange={(e) => setSlug(e.target.value)}
-            className="nbk-input"
+            className="nbp-input"
             placeholder="slug (auto-generated)"
           />
         </div>
         <textarea
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          className="nbk-textarea"
+          className="nbp-textarea"
           rows={2}
           placeholder="Description (optional)"
         />
-        <div className="nbk-form-actions">
-          <button onClick={handleSave} className="nbk-btn nbk-btn-primary">
+        <div className="nbp-form-actions">
+          <button onClick={handleSave} className="nbp-btn nbp-btn-primary">
             {editingId ? 'Update' : 'Add Category'}
           </button>
           {editingId && (
-            <button onClick={resetForm} className="nbk-btn nbk-btn-secondary">
+            <button onClick={resetForm} className="nbp-btn nbp-btn-secondary">
               Cancel
             </button>
           )}
@@ -150,11 +150,11 @@ export function CategoryManager() {
 
       {/* List */}
       {loading ? (
-        <div className="nbk-loading">Loading categories...</div>
+        <div className="nbp-loading">Loading categories...</div>
       ) : categories.length === 0 ? (
-        <div className="nbk-empty-state">No categories yet.</div>
+        <div className="nbp-empty-state">No categories yet.</div>
       ) : (
-        <table className="nbk-table">
+        <table className="nbp-table">
           <thead>
             <tr>
               <th>Order</th>
@@ -168,34 +168,34 @@ export function CategoryManager() {
             {categories.map((cat, idx) => (
               <tr key={cat._id}>
                 <td>
-                  <div className="nbk-reorder">
+                  <div className="nbp-reorder">
                     <button
                       onClick={() => handleReorder(cat._id, 'up')}
                       disabled={idx === 0}
-                      className="nbk-btn-icon"
+                      className="nbp-btn-icon"
                     >
                       ▲
                     </button>
                     <button
                       onClick={() => handleReorder(cat._id, 'down')}
                       disabled={idx === categories.length - 1}
-                      className="nbk-btn-icon"
+                      className="nbp-btn-icon"
                     >
                       ▼
                     </button>
                   </div>
                 </td>
                 <td>{cat.name}</td>
-                <td className="nbk-text-muted">/{cat.slug}</td>
+                <td className="nbp-text-muted">/{cat.slug}</td>
                 <td>{cat.postCount}</td>
                 <td>
-                  <div className="nbk-actions">
-                    <button onClick={() => handleEdit(cat)} className="nbk-btn nbk-btn-sm">
+                  <div className="nbp-actions">
+                    <button onClick={() => handleEdit(cat)} className="nbp-btn nbp-btn-sm">
                       Edit
                     </button>
                     <button
                       onClick={() => handleDelete(cat._id)}
-                      className="nbk-btn nbk-btn-sm nbk-btn-danger"
+                      className="nbp-btn nbp-btn-sm nbp-btn-danger"
                     >
                       Delete
                     </button>

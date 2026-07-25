@@ -31,10 +31,10 @@ export function BlogCard({
     : '';
 
   return (
-    <article className={`nbk-card nbk-card-${layout} ${className}`}>
-      <a href={`${basePath}/${post.slug}`} className="nbk-card-link">
+    <article className={`nbp-card nbp-card-${layout} ${className}`}>
+      <a href={`${basePath}/${post.slug}`} className="nbp-card-link">
         {post.coverImage?.url && (
-          <div className="nbk-card-image">
+          <div className="nbp-card-image">
             <img
               src={post.coverImage.url}
               alt={post.coverImage.alt || post.title}
@@ -42,35 +42,35 @@ export function BlogCard({
             />
           </div>
         )}
-        <div className="nbk-card-content">
+        <div className="nbp-card-content">
           {post.categories.length > 0 && (
-            <div className="nbk-card-categories">
+            <div className="nbp-card-categories">
               {post.categories.map((cat) => (
-                <span key={cat} className="nbk-card-category">
+                <span key={cat} className="nbp-card-category">
                   {cat}
                 </span>
               ))}
             </div>
           )}
-          <h2 className="nbk-card-title">{post.title}</h2>
-          <p className="nbk-card-excerpt">{post.excerpt}</p>
-          <div className="nbk-card-meta">
+          <h2 className="nbp-card-title">{post.title}</h2>
+          <p className="nbp-card-excerpt">{post.excerpt}</p>
+          <div className="nbp-card-meta">
             {post.author.avatar && (
               <img
                 src={post.author.avatar}
                 alt={post.author.name}
-                className="nbk-card-avatar"
+                className="nbp-card-avatar"
               />
             )}
-            <span className="nbk-card-author">{post.author.name}</span>
+            <span className="nbp-card-author">{post.author.name}</span>
             {date && (
               <>
-                <span className="nbk-card-sep">&middot;</span>
-                <time className="nbk-card-date">{date}</time>
+                <span className="nbp-card-sep">&middot;</span>
+                <time className="nbp-card-date">{date}</time>
               </>
             )}
-            <span className="nbk-card-sep">&middot;</span>
-            <span className="nbk-card-reading-time">{post.readingTime} min read</span>
+            <span className="nbp-card-sep">&middot;</span>
+            <span className="nbp-card-reading-time">{post.readingTime} min read</span>
           </div>
         </div>
       </a>

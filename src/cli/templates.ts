@@ -14,7 +14,7 @@ export function getTemplates(options: TemplateOptions): Template[] {
     // ---- Blog Pages ----
     {
       path: 'blog/layout.tsx',
-      content: `import 'nextblogkit/styles/blog.css';
+      content: `import 'next-blogpanel/styles/blog.css';
 
 export default function BlogLayout({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
@@ -23,8 +23,8 @@ export default function BlogLayout({ children }: { children: React.ReactNode }) 
     },
     {
       path: 'blog/page.tsx',
-      content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'nextblogkit/components';
-import { listPosts, listCategories } from 'nextblogkit/lib';
+      content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'next-blogpanel/components';
+import { listPosts, listCategories } from 'next-blogpanel/lib';
 
 interface Props {
   searchParams: Promise<{ page?: string; category?: string; q?: string }>;
@@ -50,19 +50,19 @@ export default async function Blog({ searchParams }: Props) {
   const totalPages = Math.ceil(total / 10);
 
   return (
-    <div className="nbk-blog-list">
-      <div className="nbk-blog-header">
+    <div className="nbp-blog-list">
+      <div className="nbp-blog-header">
         <BlogSearch apiPath="/api/blog" />
       </div>
 
-      <div className="nbk-blog-layout">
-        <div className="nbk-blog-main">
+      <div className="nbp-blog-layout">
+        <div className="nbp-blog-main">
           {posts.length === 0 ? (
-            <div className="nbk-empty-state">
+            <div className="nbp-empty-state">
               <p>No posts found.</p>
             </div>
           ) : (
-            <div className="nbk-posts-grid">
+            <div className="nbp-posts-grid">
               {posts.map((post) => (
                 <BlogCard
                   key={String(post._id || post.slug)}
@@ -84,7 +84,7 @@ export default async function Blog({ searchParams }: Props) {
         </div>
 
         {categories.length > 0 && (
-          <aside className="nbk-blog-sidebar">
+          <aside className="nbp-blog-sidebar">
             <CategoryList
               categories={JSON.parse(JSON.stringify(categories))}
               activeCategory={params.category}
@@ -100,8 +100,8 @@ export default async function Blog({ searchParams }: Props) {
     },
     {
       path: 'blog/[slug]/page.tsx',
-      content: `import { AuthorCard, BreadcrumbNav, ShareButtons, ReadingProgressBar, BlogCard } from 'nextblogkit/components';
-import { getPostBySlug, listPosts, generateMetaTags } from 'nextblogkit/lib';
+      content: `import { AuthorCard, BreadcrumbNav, ShareButtons, ReadingProgressBar, BlogCard } from 'next-blogpanel/components';
+import { getPostBySlug, listPosts, generateMetaTags } from 'next-blogpanel/lib';
 import type { Metadata } from 'next';
 
 interface Props {
@@ -127,7 +127,7 @@ export default async function BlogPost({ params }: Props) {
   const post = await getPostBySlug(slug);
 
   if (!post) {
-    return <div className="nbk-not-found">Post not found</div>;
+    return <div className="nbp-not-found">Post not found</div>;
   }
 
   let relatedPosts: any[] = [];
@@ -151,7 +151,7 @@ export default async function BlogPost({ params }: Props) {
     : '';
 
   return (
-    <article className="nbk-post">
+    <article className="nbp-post">
       <ReadingProgressBar />
 
       <BreadcrumbNav
@@ -165,38 +165,38 @@ export default async function BlogPost({ params }: Props) {
         ]}
       />
 
-      <header className="nbk-post-header">
+      <header className="nbp-post-header">
         {post.categories?.length > 0 && (
-          <div className="nbk-post-categories">
+          <div className="nbp-post-categories">
             {post.categories.map((cat: string) => (
-              <a key={cat} href={\\\`/blog/category/\\\${cat}\\\`} className="nbk-post-category">
+              <a key={cat} href={\\\`/blog/category/\\\${cat}\\\`} className="nbp-post-category">
                 {cat}
               </a>
             ))}
           </div>
         )}
-        <h1 className="nbk-post-title">{post.title}</h1>
-        <div className="nbk-post-meta">
-          <span className="nbk-post-author">{post.author?.name}</span>
+        <h1 className="nbp-post-title">{post.title}</h1>
+        <div className="nbp-post-meta">
+          <span className="nbp-post-author">{post.author?.name}</span>
           {date && (
             <>
-              <span className="nbk-post-sep">&middot;</span>
-              <time className="nbk-post-date">{date}</time>
+              <span className="nbp-post-sep">&middot;</span>
+              <time className="nbp-post-date">{date}</time>
             </>
           )}
-          <span className="nbk-post-sep">&middot;</span>
-          <span className="nbk-post-reading-time">{post.readingTime} min read</span>
+          <span className="nbp-post-sep">&middot;</span>
+          <span className="nbp-post-reading-time">{post.readingTime} min read</span>
         </div>
       </header>
 
       {post.coverImage?.url && (
-        <div className="nbk-post-cover">
+        <div className="nbp-post-cover">
           <img src={post.coverImage.url} alt={post.coverImage.alt || post.title} />
         </div>
       )}
 
       <div
-        className="nbk-post-content"
+        className="nbp-post-content"
         dangerouslySetInnerHTML={{ __html: post.contentHTML || '' }}
       />
 
@@ -205,9 +205,9 @@ export default async function BlogPost({ params }: Props) {
       {post.author && <AuthorCard author={post.author} />}
 
       {relatedPosts.length > 0 && (
-        <section className="nbk-related">
-          <h2 className="nbk-related-title">Related Posts</h2>
-          <div className="nbk-related-grid">
+        <section className="nbp-related">
+          <h2 className="nbp-related-title">Related Posts</h2>
+          <div className="nbp-related-grid">
             {relatedPosts.map((p) => (
               <BlogCard key={String(p._id)} post={JSON.parse(JSON.stringify(p))} basePath="/blog" />
             ))}
@@ -221,8 +221,8 @@ export default async function BlogPost({ params }: Props) {
     },
     {
       path: 'blog/category/[slug]/page.tsx',
-      content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'nextblogkit/components';
-import { listPosts, listCategories } from 'nextblogkit/lib';
+      content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'next-blogpanel/components';
+import { listPosts, listCategories } from 'next-blogpanel/lib';
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -249,19 +249,19 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   const totalPages = Math.ceil(total / 10);
 
   return (
-    <div className="nbk-blog-list">
-      <div className="nbk-blog-header">
+    <div className="nbp-blog-list">
+      <div className="nbp-blog-header">
         <BlogSearch apiPath="/api/blog" />
       </div>
 
-      <div className="nbk-blog-layout">
-        <div className="nbk-blog-main">
+      <div className="nbp-blog-layout">
+        <div className="nbp-blog-main">
           {posts.length === 0 ? (
-            <div className="nbk-empty-state">
+            <div className="nbp-empty-state">
               <p>No posts found in this category.</p>
             </div>
           ) : (
-            <div className="nbk-posts-grid">
+            <div className="nbp-posts-grid">
               {posts.map((post) => (
                 <BlogCard
                   key={String(post._id || post.slug)}
@@ -283,7 +283,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
         </div>
 
         {categories.length > 0 && (
-          <aside className="nbk-blog-sidebar">
+          <aside className="nbp-blog-sidebar">
             <CategoryList
               categories={JSON.parse(JSON.stringify(categories))}
               activeCategory={slug}
@@ -301,8 +301,8 @@ export default async function CategoryPage({ params, searchParams }: Props) {
     // ---- Admin Pages ----
     {
       path: 'admin/blog/layout.tsx',
-      content: `import { AdminLayout } from 'nextblogkit/admin';
-import 'nextblogkit/styles/admin.css';
+      content: `import { AdminLayout } from 'next-blogpanel/admin';
+import 'next-blogpanel/styles/admin.css';
 
 export default function AdminBlogLayout({ children }: { children: React.ReactNode }) {
   return <AdminLayout>{children}</AdminLayout>;
@@ -311,7 +311,7 @@ export default function AdminBlogLayout({ children }: { children: React.ReactNod
     },
     {
       path: 'admin/blog/page.tsx',
-      content: `import { Dashboard } from 'nextblogkit/admin';
+      content: `import { Dashboard } from 'next-blogpanel/admin';
 
 export default function AdminDashboard() {
   return <Dashboard />;
@@ -320,7 +320,7 @@ export default function AdminDashboard() {
     },
     {
       path: 'admin/blog/posts/page.tsx',
-      content: `import { PostList } from 'nextblogkit/admin';
+      content: `import { PostList } from 'next-blogpanel/admin';
 
 export default function AdminPosts() {
   return <PostList />;
@@ -329,7 +329,7 @@ export default function AdminPosts() {
     },
     {
       path: 'admin/blog/new/page.tsx',
-      content: `import { PostEditor } from 'nextblogkit/admin';
+      content: `import { PostEditor } from 'next-blogpanel/admin';
 
 export default function NewPost() {
   return <PostEditor />;
@@ -338,7 +338,7 @@ export default function NewPost() {
     },
     {
       path: 'admin/blog/[id]/edit/page.tsx',
-      content: `import { PostEditor } from 'nextblogkit/admin';
+      content: `import { PostEditor } from 'next-blogpanel/admin';
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -352,7 +352,7 @@ export default async function EditPost({ params }: Props) {
     },
     {
       path: 'admin/blog/media/page.tsx',
-      content: `import { MediaLibrary } from 'nextblogkit/admin';
+      content: `import { MediaLibrary } from 'next-blogpanel/admin';
 
 export default function AdminMedia() {
   return <MediaLibrary />;
@@ -361,7 +361,7 @@ export default function AdminMedia() {
     },
     {
       path: 'admin/blog/categories/page.tsx',
-      content: `import { CategoryManager } from 'nextblogkit/admin';
+      content: `import { CategoryManager } from 'next-blogpanel/admin';
 
 export default function AdminCategories() {
   return <CategoryManager />;
@@ -370,7 +370,7 @@ export default function AdminCategories() {
     },
     {
       path: 'admin/blog/settings/page.tsx',
-      content: `import { SettingsPage } from 'nextblogkit/admin';
+      content: `import { SettingsPage } from 'next-blogpanel/admin';
 
 export default function AdminSettings() {
   return <SettingsPage />;
@@ -381,37 +381,37 @@ export default function AdminSettings() {
     // ---- API Routes ----
     {
       path: 'api/blog/posts/route.ts',
-      content: `export { GET, POST, PUT, DELETE } from 'nextblogkit/api/posts';
+      content: `export { GET, POST, PUT, DELETE } from 'next-blogpanel/api/posts';
 `,
     },
     {
       path: 'api/blog/media/route.ts',
-      content: `export { GET, POST, DELETE } from 'nextblogkit/api/media';
+      content: `export { GET, POST, DELETE } from 'next-blogpanel/api/media';
 `,
     },
     {
       path: 'api/blog/categories/route.ts',
-      content: `export { GET, POST, PUT, DELETE } from 'nextblogkit/api/categories';
+      content: `export { GET, POST, PUT, DELETE } from 'next-blogpanel/api/categories';
 `,
     },
     {
       path: 'api/blog/settings/route.ts',
-      content: `export { GET, PUT } from 'nextblogkit/api/settings';
+      content: `export { GET, PUT } from 'next-blogpanel/api/settings';
 `,
     },
     {
       path: 'api/blog/tokens/route.ts',
-      content: `export { GET, POST, DELETE } from 'nextblogkit/api/tokens';
+      content: `export { GET, POST, DELETE } from 'next-blogpanel/api/tokens';
 `,
     },
     {
       path: 'api/blog/sitemap.xml/route.ts',
-      content: `export { GET } from 'nextblogkit/api/sitemap';
+      content: `export { GET } from 'next-blogpanel/api/sitemap';
 `,
     },
     {
       path: 'api/blog/rss.xml/route.ts',
-      content: `export { GET } from 'nextblogkit/api/rss';
+      content: `export { GET } from 'next-blogpanel/api/rss';
 `,
     },
   ];

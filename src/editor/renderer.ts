@@ -27,11 +27,11 @@ function renderNode(node: BlockContent): string {
       return `<li>${renderChildren(node)}</li>`;
 
     case 'taskList':
-      return `<ul class="nbk-task-list">${renderChildren(node)}</ul>`;
+      return `<ul class="nbp-task-list">${renderChildren(node)}</ul>`;
 
     case 'taskItem': {
       const checked = node.attrs?.checked ? 'checked' : '';
-      return `<li class="nbk-task-item" data-checked="${checked}"><input type="checkbox" ${checked} disabled />${renderChildren(node)}</li>`;
+      return `<li class="nbp-task-item" data-checked="${checked}"><input type="checkbox" ${checked} disabled />${renderChildren(node)}</li>`;
     }
 
     case 'blockquote':
@@ -41,7 +41,7 @@ function renderNode(node: BlockContent): string {
       const lang = (node.attrs?.language as string) || 'plaintext';
       const filename = node.attrs?.filename as string;
       const code = escapeHtml(getTextContent(node));
-      const header = filename ? `<div class="nbk-code-header">${escapeHtml(filename)}</div>` : '';
+      const header = filename ? `<div class="nbp-code-header">${escapeHtml(filename)}</div>` : '';
       return `${header}<pre><code class="language-${lang}">${code}</code></pre>`;
     }
 
@@ -84,14 +84,14 @@ function renderNode(node: BlockContent): string {
         tip: '💡',
         danger: '🚨',
       };
-      return `<div class="nbk-callout nbk-callout-${calloutType}"><span class="nbk-callout-icon">${icons[calloutType] || ''}</span><div class="nbk-callout-content">${renderChildren(node)}</div></div>`;
+      return `<div class="nbp-callout nbp-callout-${calloutType}"><span class="nbp-callout-icon">${icons[calloutType] || ''}</span><div class="nbp-callout-content">${renderChildren(node)}</div></div>`;
     }
 
     case 'faq':
-      return `<div class="nbk-faq" itemscope itemtype="https://schema.org/FAQPage">${renderChildren(node)}</div>`;
+      return `<div class="nbp-faq" itemscope itemtype="https://schema.org/FAQPage">${renderChildren(node)}</div>`;
 
     case 'faqItem':
-      return `<div class="nbk-faq-item" itemscope itemprop="mainEntity" itemtype="https://schema.org/Question">${renderChildren(node)}</div>`;
+      return `<div class="nbp-faq-item" itemscope itemprop="mainEntity" itemtype="https://schema.org/Question">${renderChildren(node)}</div>`;
 
     case 'faqQuestion':
       return `<h3 itemprop="name">${renderInline(node)}</h3>`;
@@ -100,14 +100,14 @@ function renderNode(node: BlockContent): string {
       return `<div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer"><div itemprop="text">${renderChildren(node)}</div></div>`;
 
     case 'tableOfContents':
-      return '<div data-toc="true" class="nbk-toc"></div>';
+      return '<div data-toc="true" class="nbp-toc"></div>';
 
     case 'html':
       return getTextContent(node);
 
     case 'embed': {
       const embedUrl = node.attrs?.src as string || '';
-      return `<div class="nbk-embed"><iframe src="${escapeAttr(embedUrl)}" frameborder="0" allowfullscreen loading="lazy"></iframe></div>`;
+      return `<div class="nbp-embed"><iframe src="${escapeAttr(embedUrl)}" frameborder="0" allowfullscreen loading="lazy"></iframe></div>`;
     }
 
     case 'text':

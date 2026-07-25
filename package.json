@@ -1,29 +1,30 @@
 {
-  "name": "nextblogkit",
-  "version": "0.7.4",
-  "description": "A complete blog engine for Next.js — admin panel, block editor, SEO, media storage, and more.",
+  "name": "next-blogpanel",
+  "version": "1.0.0",
+  "description": "A drop-in blog engine for Next.js — admin panel, block editor, SEO, and media, all backed by your own MongoDB.",
   "license": "MIT",
   "author": "Santosh Patidar",
   "repository": {
     "type": "git",
-    "url": "https://github.com/butterblogs/nextblogkit"
+    "url": "https://github.com/butterblogs/next-blogpanel"
   },
   "keywords": [
     "nextjs",
     "blog",
+    "blog-engine",
     "cms",
     "seo",
     "editor",
     "tiptap",
     "mongodb",
-    "cloudflare-r2"
+    "gridfs"
   ],
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "nextblogkit": "./dist/cli/index.cjs"
+    "next-blogpanel": "./dist/cli/index.cjs"
   },
   "exports": {
     ".": {

@@ -87,40 +87,40 @@ function ApiTokensSection() {
   };
 
   return (
-    <div className="nbk-settings-section">
-      <h2 className="nbk-section-title">API Tokens</h2>
-      <p style={{ color: 'var(--nbk-text-muted)', fontSize: '0.875rem', marginBottom: '1rem' }}>
+    <div className="nbp-settings-section">
+      <h2 className="nbp-section-title">API Tokens</h2>
+      <p style={{ color: 'var(--nbp-text-muted)', fontSize: '0.875rem', marginBottom: '1rem' }}>
         Generate tokens for external services (CI pipelines, automation tools, CMS integrations).
         Tokens can access the API like the master key but cannot manage other tokens.
       </p>
 
-      {error && <div className="nbk-error" style={{ marginBottom: '1rem' }}>{error}</div>}
+      {error && <div className="nbp-error" style={{ marginBottom: '1rem' }}>{error}</div>}
 
       {newToken && (
         <div style={{
-          background: 'var(--nbk-bg-secondary)',
-          border: '1px solid var(--nbk-warning, #f59e0b)',
-          borderRadius: 'var(--nbk-radius)',
+          background: 'var(--nbp-bg-secondary)',
+          border: '1px solid var(--nbp-warning, #f59e0b)',
+          borderRadius: 'var(--nbp-radius)',
           padding: '1rem',
           marginBottom: '1rem',
         }}>
-          <div style={{ fontWeight: 600, marginBottom: '0.5rem', color: 'var(--nbk-warning, #f59e0b)' }}>
+          <div style={{ fontWeight: 600, marginBottom: '0.5rem', color: 'var(--nbp-warning, #f59e0b)' }}>
             Save this token — it will only be shown once
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
             <code style={{
               flex: 1,
-              background: 'var(--nbk-bg)',
+              background: 'var(--nbp-bg)',
               padding: '0.5rem 0.75rem',
-              borderRadius: 'var(--nbk-radius)',
-              border: '1px solid var(--nbk-border)',
+              borderRadius: 'var(--nbp-radius)',
+              border: '1px solid var(--nbp-border)',
               fontSize: '0.813rem',
-              fontFamily: 'var(--nbk-font-code)',
+              fontFamily: 'var(--nbp-font-code)',
               wordBreak: 'break-all',
             }}>
               {newToken}
             </code>
-            <button onClick={copyToken} className="nbk-btn nbk-btn-primary" style={{ whiteSpace: 'nowrap' }}>
+            <button onClick={copyToken} className="nbp-btn nbp-btn-primary" style={{ whiteSpace: 'nowrap' }}>
               {copied ? 'Copied!' : 'Copy'}
             </button>
           </div>
@@ -130,7 +130,7 @@ function ApiTokensSection() {
               marginTop: '0.5rem',
               background: 'none',
               border: 'none',
-              color: 'var(--nbk-text-muted)',
+              color: 'var(--nbp-text-muted)',
               cursor: 'pointer',
               fontSize: '0.813rem',
               padding: 0,
@@ -142,7 +142,7 @@ function ApiTokensSection() {
       )}
 
       {!showDialog ? (
-        <button onClick={() => setShowDialog(true)} className="nbk-btn nbk-btn-primary" style={{ marginBottom: '1rem' }}>
+        <button onClick={() => setShowDialog(true)} className="nbp-btn nbp-btn-primary" style={{ marginBottom: '1rem' }}>
           Generate New Token
         </button>
       ) : (
@@ -153,24 +153,24 @@ function ApiTokensSection() {
           alignItems: 'flex-end',
         }}>
           <div style={{ flex: 1 }}>
-            <label className="nbk-label">Token Name</label>
+            <label className="nbp-label">Token Name</label>
             <input
               type="text"
               value={tokenName}
               onChange={(e) => setTokenName(e.target.value)}
-              className="nbk-input"
+              className="nbp-input"
               placeholder="e.g. CI Pipeline, n8n Automation"
               onKeyDown={(e) => e.key === 'Enter' && handleGenerate()}
               autoFocus
             />
           </div>
-          <button onClick={handleGenerate} className="nbk-btn nbk-btn-primary" disabled={generating || !tokenName.trim()}>
+          <button onClick={handleGenerate} className="nbp-btn nbp-btn-primary" disabled={generating || !tokenName.trim()}>
             {generating ? 'Generating...' : 'Generate'}
           </button>
           <button
             onClick={() => { setShowDialog(false); setTokenName(''); }}
-            className="nbk-btn"
-            style={{ background: 'var(--nbk-bg-secondary)', border: '1px solid var(--nbk-border)' }}
+            className="nbp-btn"
+            style={{ background: 'var(--nbp-bg-secondary)', border: '1px solid var(--nbp-border)' }}
           >
             Cancel
           </button>
@@ -178,9 +178,9 @@ function ApiTokensSection() {
       )}
 
       {loading ? (
-        <div style={{ color: 'var(--nbk-text-muted)' }}>Loading tokens...</div>
+        <div style={{ color: 'var(--nbp-text-muted)' }}>Loading tokens...</div>
       ) : tokens.length === 0 ? (
-        <div style={{ color: 'var(--nbk-text-muted)', fontSize: '0.875rem' }}>
+        <div style={{ color: 'var(--nbp-text-muted)', fontSize: '0.875rem' }}>
           No API tokens generated yet.
         </div>
       ) : (
@@ -191,7 +191,7 @@ function ApiTokensSection() {
             fontSize: '0.875rem',
           }}>
             <thead>
-              <tr style={{ borderBottom: '2px solid var(--nbk-border)' }}>
+              <tr style={{ borderBottom: '2px solid var(--nbp-border)' }}>
                 <th style={{ textAlign: 'left', padding: '0.5rem 0.75rem', fontWeight: 600 }}>Name</th>
                 <th style={{ textAlign: 'left', padding: '0.5rem 0.75rem', fontWeight: 600 }}>Key Prefix</th>
                 <th style={{ textAlign: 'left', padding: '0.5rem 0.75rem', fontWeight: 600 }}>Last Used</th>
@@ -201,23 +201,23 @@ function ApiTokensSection() {
             </thead>
             <tbody>
               {tokens.map((t) => (
-                <tr key={t._id} style={{ borderBottom: '1px solid var(--nbk-border)' }}>
+                <tr key={t._id} style={{ borderBottom: '1px solid var(--nbp-border)' }}>
                   <td style={{ padding: '0.5rem 0.75rem' }}>{t.name}</td>
                   <td style={{ padding: '0.5rem 0.75rem' }}>
-                    <code style={{ fontFamily: 'var(--nbk-font-code)', fontSize: '0.813rem' }}>{t.prefix}...</code>
+                    <code style={{ fontFamily: 'var(--nbp-font-code)', fontSize: '0.813rem' }}>{t.prefix}...</code>
                   </td>
-                  <td style={{ padding: '0.5rem 0.75rem', color: 'var(--nbk-text-muted)' }}>{formatDate(t.lastUsedAt)}</td>
-                  <td style={{ padding: '0.5rem 0.75rem', color: 'var(--nbk-text-muted)' }}>{formatDate(t.createdAt)}</td>
+                  <td style={{ padding: '0.5rem 0.75rem', color: 'var(--nbp-text-muted)' }}>{formatDate(t.lastUsedAt)}</td>
+                  <td style={{ padding: '0.5rem 0.75rem', color: 'var(--nbp-text-muted)' }}>{formatDate(t.createdAt)}</td>
                   <td style={{ padding: '0.5rem 0.75rem', textAlign: 'right' }}>
                     <button
                       onClick={() => handleRevoke(t._id)}
                       disabled={revoking === t._id}
                       style={{
                         background: 'none',
-                        border: '1px solid var(--nbk-danger, #ef4444)',
-                        color: 'var(--nbk-danger, #ef4444)',
+                        border: '1px solid var(--nbp-danger, #ef4444)',
+                        color: 'var(--nbp-danger, #ef4444)',
                         padding: '0.25rem 0.75rem',
-                        borderRadius: 'var(--nbk-radius)',
+                        borderRadius: 'var(--nbp-radius)',
                         cursor: 'pointer',
                         fontSize: '0.813rem',
                       }}
@@ -272,9 +272,9 @@ function ApiReferenceSection() {
   };
 
   return (
-    <div className="nbk-settings-section">
+    <div className="nbp-settings-section">
       <h2
-        className="nbk-section-title"
+        className="nbp-section-title"
         onClick={() => setOpen(!open)}
         style={{ cursor: 'pointer', userSelect: 'none', display: 'flex', alignItems: 'center', gap: '0.5rem' }}
       >
@@ -290,30 +290,30 @@ function ApiReferenceSection() {
 
           <div style={{ marginBottom: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-              <span style={{ fontSize: '0.813rem', fontWeight: 600, color: 'var(--nbk-text-muted)' }}>Sample JSON Body</span>
+              <span style={{ fontSize: '0.813rem', fontWeight: 600, color: 'var(--nbp-text-muted)' }}>Sample JSON Body</span>
               <button
                 onClick={() => copyText(sampleJson, setCopiedJson)}
                 style={{
                   background: 'none',
-                  border: '1px solid var(--nbk-border)',
-                  borderRadius: 'var(--nbk-radius)',
+                  border: '1px solid var(--nbp-border)',
+                  borderRadius: 'var(--nbp-radius)',
                   padding: '0.125rem 0.5rem',
                   cursor: 'pointer',
                   fontSize: '0.75rem',
-                  color: 'var(--nbk-text-muted)',
+                  color: 'var(--nbp-text-muted)',
                 }}
               >
                 {copiedJson ? 'Copied!' : 'Copy'}
               </button>
             </div>
             <pre style={{
-              background: 'var(--nbk-bg-secondary)',
-              border: '1px solid var(--nbk-border)',
-              borderRadius: 'var(--nbk-radius)',
+              background: 'var(--nbp-bg-secondary)',
+              border: '1px solid var(--nbp-border)',
+              borderRadius: 'var(--nbp-radius)',
               padding: '0.75rem',
               overflow: 'auto',
               fontSize: '0.813rem',
-              fontFamily: 'var(--nbk-font-code)',
+              fontFamily: 'var(--nbp-font-code)',
               lineHeight: 1.5,
               maxHeight: '400px',
             }}>
@@ -323,30 +323,30 @@ function ApiReferenceSection() {
 
           <div style={{ marginBottom: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-              <span style={{ fontSize: '0.813rem', fontWeight: 600, color: 'var(--nbk-text-muted)' }}>Sample curl Command</span>
+              <span style={{ fontSize: '0.813rem', fontWeight: 600, color: 'var(--nbp-text-muted)' }}>Sample curl Command</span>
               <button
                 onClick={() => copyText(sampleCurl, setCopiedCurl)}
                 style={{
                   background: 'none',
-                  border: '1px solid var(--nbk-border)',
-                  borderRadius: 'var(--nbk-radius)',
+                  border: '1px solid var(--nbp-border)',
+                  borderRadius: 'var(--nbp-radius)',
                   padding: '0.125rem 0.5rem',
                   cursor: 'pointer',
                   fontSize: '0.75rem',
-                  color: 'var(--nbk-text-muted)',
+                  color: 'var(--nbp-text-muted)',
                 }}
               >
                 {copiedCurl ? 'Copied!' : 'Copy'}
               </button>
             </div>
             <pre style={{
-              background: 'var(--nbk-bg-secondary)',
-              border: '1px solid var(--nbk-border)',
-              borderRadius: 'var(--nbk-radius)',
+              background: 'var(--nbp-bg-secondary)',
+              border: '1px solid var(--nbp-border)',
+              borderRadius: 'var(--nbp-radius)',
               padding: '0.75rem',
               overflow: 'auto',
               fontSize: '0.813rem',
-              fontFamily: 'var(--nbk-font-code)',
+              fontFamily: 'var(--nbp-font-code)',
               lineHeight: 1.5,
             }}>
               {sampleCurl}
@@ -357,7 +357,7 @@ function ApiReferenceSection() {
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.813rem' }}>
               <thead>
-                <tr style={{ borderBottom: '2px solid var(--nbk-border)' }}>
+                <tr style={{ borderBottom: '2px solid var(--nbp-border)' }}>
                   <th style={{ textAlign: 'left', padding: '0.5rem 0.75rem', fontWeight: 600 }}>Field</th>
                   <th style={{ textAlign: 'left', padding: '0.5rem 0.75rem', fontWeight: 600 }}>Type</th>
                   <th style={{ textAlign: 'left', padding: '0.5rem 0.75rem', fontWeight: 600 }}>Required</th>
@@ -380,13 +380,13 @@ function ApiReferenceSection() {
                   ['publishedAt', 'ISO date string', 'No', 'Publish date (auto-set when status is "published")'],
                   ['scheduledAt', 'ISO date string', 'No', 'Schedule date for future publishing'],
                 ].map(([field, type, required, desc]) => (
-                  <tr key={field} style={{ borderBottom: '1px solid var(--nbk-border)' }}>
+                  <tr key={field} style={{ borderBottom: '1px solid var(--nbp-border)' }}>
                     <td style={{ padding: '0.5rem 0.75rem' }}>
-                      <code style={{ fontFamily: 'var(--nbk-font-code)', fontSize: '0.813rem' }}>{field}</code>
+                      <code style={{ fontFamily: 'var(--nbp-font-code)', fontSize: '0.813rem' }}>{field}</code>
                     </td>
-                    <td style={{ padding: '0.5rem 0.75rem', color: 'var(--nbk-text-muted)' }}>{type}</td>
+                    <td style={{ padding: '0.5rem 0.75rem', color: 'var(--nbp-text-muted)' }}>{type}</td>
                     <td style={{ padding: '0.5rem 0.75rem' }}>{required}</td>
-                    <td style={{ padding: '0.5rem 0.75rem', color: 'var(--nbk-text-muted)' }}>{desc}</td>
+                    <td style={{ padding: '0.5rem 0.75rem', color: 'var(--nbp-text-muted)' }}>{desc}</td>
                   </tr>
                 ))}
               </tbody>
@@ -440,34 +440,34 @@ export function SettingsPage() {
     }));
   };
 
-  if (loading) return <div className="nbk-loading">Loading settings...</div>;
+  if (loading) return <div className="nbp-loading">Loading settings...</div>;
 
   return (
-    <div className="nbk-settings">
-      <div className="nbk-page-header">
-        <h1 className="nbk-page-title">Settings</h1>
+    <div className="nbp-settings">
+      <div className="nbp-page-header">
+        <h1 className="nbp-page-title">Settings</h1>
         <button
           onClick={handleSave}
-          className="nbk-btn nbk-btn-primary"
+          className="nbp-btn nbp-btn-primary"
           disabled={saving}
         >
           {saving ? 'Saving...' : saved ? 'Saved!' : 'Save Settings'}
         </button>
       </div>
 
-      {error && <div className="nbk-error">{error}</div>}
+      {error && <div className="nbp-error">{error}</div>}
 
       {/* General */}
-      <div className="nbk-settings-section">
-        <h2 className="nbk-section-title">General</h2>
+      <div className="nbp-settings-section">
+        <h2 className="nbp-section-title">General</h2>
 
-        <div className="nbk-field">
-          <label className="nbk-label">Posts Per Page</label>
+        <div className="nbp-field">
+          <label className="nbp-label">Posts Per Page</label>
           <input
             type="number"
             value={(settings.postsPerPage as number) || 10}
             onChange={(e) => update('postsPerPage', parseInt(e.target.value) || 10)}
-            className="nbk-input"
+            className="nbp-input"
             min="1"
             max="100"
           />
@@ -475,73 +475,73 @@ export function SettingsPage() {
       </div>
 
       {/* Default Author */}
-      <div className="nbk-settings-section">
-        <h2 className="nbk-section-title">Default Author</h2>
+      <div className="nbp-settings-section">
+        <h2 className="nbp-section-title">Default Author</h2>
 
-        <div className="nbk-field">
-          <label className="nbk-label">Name</label>
+        <div className="nbp-field">
+          <label className="nbp-label">Name</label>
           <input
             type="text"
             value={(settings.defaultAuthor as any)?.name || ''}
             onChange={(e) => updateNested('defaultAuthor', 'name', e.target.value)}
-            className="nbk-input"
+            className="nbp-input"
           />
         </div>
-        <div className="nbk-field">
-          <label className="nbk-label">Bio</label>
+        <div className="nbp-field">
+          <label className="nbp-label">Bio</label>
           <textarea
             value={(settings.defaultAuthor as any)?.bio || ''}
             onChange={(e) => updateNested('defaultAuthor', 'bio', e.target.value)}
-            className="nbk-textarea"
+            className="nbp-textarea"
             rows={2}
           />
         </div>
-        <div className="nbk-field">
-          <label className="nbk-label">Avatar URL</label>
+        <div className="nbp-field">
+          <label className="nbp-label">Avatar URL</label>
           <input
             type="url"
             value={(settings.defaultAuthor as any)?.avatar || ''}
             onChange={(e) => updateNested('defaultAuthor', 'avatar', e.target.value)}
-            className="nbk-input"
+            className="nbp-input"
           />
         </div>
-        <div className="nbk-field">
-          <label className="nbk-label">Profile URL</label>
+        <div className="nbp-field">
+          <label className="nbp-label">Profile URL</label>
           <input
             type="url"
             value={(settings.defaultAuthor as any)?.url || ''}
             onChange={(e) => updateNested('defaultAuthor', 'url', e.target.value)}
-            className="nbk-input"
+            className="nbp-input"
           />
         </div>
       </div>
 
       {/* SEO */}
-      <div className="nbk-settings-section">
-        <h2 className="nbk-section-title">SEO</h2>
+      <div className="nbp-settings-section">
+        <h2 className="nbp-section-title">SEO</h2>
 
-        <div className="nbk-field">
-          <label className="nbk-label">Default OG Image URL</label>
+        <div className="nbp-field">
+          <label className="nbp-label">Default OG Image URL</label>
           <input
             type="url"
             value={(settings.defaultOgImage as string) || ''}
             onChange={(e) => update('defaultOgImage', e.target.value)}
-            className="nbk-input"
+            className="nbp-input"
             placeholder="https://..."
           />
         </div>
       </div>
 
       {/* Comments */}
-      <div className="nbk-settings-section">
-        <h2 className="nbk-section-title">Comments</h2>
+      <div className="nbp-settings-section">
+        <h2 className="nbp-section-title">Comments</h2>
 
-        <div className="nbk-field">
-          <label className="nbk-label">Comment System</label>
+        <div className="nbp-field">
+          <label className="nbp-label">Comment System</label>
           <select
             value={(settings.commentSystem as string) || 'none'}
             onChange={(e) => update('commentSystem', e.target.value)}
-            className="nbk-select"
+            className="nbp-select"
           >
             <option value="none">None</option>
             <option value="giscus">Giscus</option>
@@ -551,40 +551,40 @@ export function SettingsPage() {
       </div>
 
       {/* Analytics */}
-      <div className="nbk-settings-section">
-        <h2 className="nbk-section-title">Analytics</h2>
+      <div className="nbp-settings-section">
+        <h2 className="nbp-section-title">Analytics</h2>
 
-        <div className="nbk-field">
-          <label className="nbk-label">Google Analytics ID</label>
+        <div className="nbp-field">
+          <label className="nbp-label">Google Analytics ID</label>
           <input
             type="text"
             value={(settings.analytics as any)?.gaId || ''}
             onChange={(e) => updateNested('analytics', 'gaId', e.target.value)}
-            className="nbk-input"
+            className="nbp-input"
             placeholder="G-XXXXXXXXXX"
           />
         </div>
-        <div className="nbk-field">
-          <label className="nbk-label">Plausible Domain</label>
+        <div className="nbp-field">
+          <label className="nbp-label">Plausible Domain</label>
           <input
             type="text"
             value={(settings.analytics as any)?.plausibleDomain || ''}
             onChange={(e) => updateNested('analytics', 'plausibleDomain', e.target.value)}
-            className="nbk-input"
+            className="nbp-input"
             placeholder="yourdomain.com"
           />
         </div>
       </div>
 
       {/* Custom CSS */}
-      <div className="nbk-settings-section">
-        <h2 className="nbk-section-title">Custom CSS</h2>
+      <div className="nbp-settings-section">
+        <h2 className="nbp-section-title">Custom CSS</h2>
 
-        <div className="nbk-field">
+        <div className="nbp-field">
           <textarea
             value={(settings.customCSS as string) || ''}
             onChange={(e) => update('customCSS', e.target.value)}
-            className="nbk-textarea nbk-code-textarea"
+            className="nbp-textarea nbp-code-textarea"
             rows={6}
             placeholder="/* Custom CSS styles */"
           />
@@ -593,7 +593,7 @@ export function SettingsPage() {
 
       {/* API Access */}
       <div style={{ marginTop: '2rem' }}>
-        <h2 className="nbk-page-title" style={{ fontSize: '1.25rem', marginBottom: '1rem' }}>API Access</h2>
+        <h2 className="nbp-page-title" style={{ fontSize: '1.25rem', marginBottom: '1rem' }}>API Access</h2>
         <ApiTokensSection />
         <ApiReferenceSection />
       </div>

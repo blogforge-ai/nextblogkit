@@ -12,7 +12,7 @@ export async function GET() {
       },
     });
   } catch (error) {
-    console.error('[nextblogkit] RSS generation error:', error);
+    console.error('[blogpanel] RSS generation error:', error);
     return new NextResponse('RSS generation failed', { status: 500 });
   }
 }

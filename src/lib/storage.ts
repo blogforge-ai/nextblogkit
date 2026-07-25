@@ -33,17 +33,17 @@ function getS3Client(): S3Client {
 
   if (!isR2Configured()) {
     throw new Error(
-      'Cloudflare R2 is not configured. Set NEXTBLOGKIT_R2_ACCOUNT_ID, NEXTBLOGKIT_R2_ACCESS_KEY, NEXTBLOGKIT_R2_SECRET_KEY, NEXTBLOGKIT_R2_BUCKET, and NEXTBLOGKIT_R2_PUBLIC_URL environment variables to enable image uploads.'
+      'Cloudflare R2 is not configured. Set BLOGPANEL_R2_ACCOUNT_ID, BLOGPANEL_R2_ACCESS_KEY, BLOGPANEL_R2_SECRET_KEY, BLOGPANEL_R2_BUCKET, and BLOGPANEL_R2_PUBLIC_URL environment variables to enable image uploads.'
     );
   }
 
   const env = getEnvConfig();
   clientInstance = new S3Client({
     region: 'auto',
-    endpoint: `https://${env.NEXTBLOGKIT_R2_ACCOUNT_ID!}.r2.cloudflarestorage.com`,
+    endpoint: `https://${env.BLOGPANEL_R2_ACCOUNT_ID!}.r2.cloudflarestorage.com`,
     credentials: {
-      accessKeyId: env.NEXTBLOGKIT_R2_ACCESS_KEY!,
-      secretAccessKey: env.NEXTBLOGKIT_R2_SECRET_KEY!,
+      accessKeyId: env.BLOGPANEL_R2_ACCESS_KEY!,
+      secretAccessKey: env.BLOGPANEL_R2_SECRET_KEY!,
     },
   });
 
@@ -71,7 +71,7 @@ export class R2StorageProvider implements StorageProvider {
 
     await client.send(
       new PutObjectCommand({
-        Bucket: env.NEXTBLOGKIT_R2_BUCKET,
+        Bucket: env.BLOGPANEL_R2_BUCKET,
         Key: key,
         Body: file,
         ContentType: contentType,
@@ -80,7 +80,7 @@ export class R2StorageProvider implements StorageProvider {
 
     return {
       key,
-      url: `${env.NEXTBLOGKIT_R2_PUBLIC_URL}/${key}`,
+      url: `${env.BLOGPANEL_R2_PUBLIC_URL}/${key}`,
       size: file.length,
       contentType,
     };
@@ -92,7 +92,7 @@ export class R2StorageProvider implements StorageProvider {
 
     await client.send(
       new DeleteObjectCommand({
-        Bucket: env.NEXTBLOGKIT_R2_BUCKET,
+        Bucket: env.BLOGPANEL_R2_BUCKET,
         Key: key,
       })
     );
@@ -104,7 +104,7 @@ export class R2StorageProvider implements StorageProvider {
 
     const response = await client.send(
       new ListObjectsV2Command({
-        Bucket: env.NEXTBLOGKIT_R2_BUCKET,
+        Bucket: env.BLOGPANEL_R2_BUCKET,
         Prefix: prefix || 'blog/',
       })
     );

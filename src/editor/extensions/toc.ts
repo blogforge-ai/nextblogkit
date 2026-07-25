@@ -22,7 +22,7 @@ export const TableOfContents = Node.create({
       'div',
       mergeAttributes(HTMLAttributes, {
         'data-toc': '',
-        class: 'nbk-toc-placeholder',
+        class: 'nbp-toc-placeholder',
       }),
       'Table of Contents (auto-generated)',
     ];

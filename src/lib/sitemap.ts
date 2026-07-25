@@ -18,7 +18,7 @@ export async function generateSitemap(): Promise<string> {
 
   // Blog listing page
   entries.push({
-    loc: `${env.NEXTBLOGKIT_SITE_URL}${config.basePath}`,
+    loc: `${env.BLOGPANEL_SITE_URL}${config.basePath}`,
     changefreq: 'daily',
     priority: '0.9',
   });
@@ -41,7 +41,7 @@ export async function generateSitemap(): Promise<string> {
     else if (daysSincePublish < 30) changefreq = 'weekly';
 
     entries.push({
-      loc: `${env.NEXTBLOGKIT_SITE_URL}${config.basePath}/${post.slug}`,
+      loc: `${env.BLOGPANEL_SITE_URL}${config.basePath}/${post.slug}`,
       lastmod: lastmod ? new Date(lastmod).toISOString().split('T')[0] : undefined,
       changefreq,
       priority: '0.8',
@@ -57,7 +57,7 @@ export async function generateSitemap(): Promise<string> {
 
   for (const cat of allCategories) {
     entries.push({
-      loc: `${env.NEXTBLOGKIT_SITE_URL}${config.basePath}/category/${cat.slug}`,
+      loc: `${env.BLOGPANEL_SITE_URL}${config.basePath}/category/${cat.slug}`,
       changefreq: 'weekly',
       priority: '0.6',
     });
@@ -69,7 +69,7 @@ export async function generateSitemap(): Promise<string> {
   const totalPages = Math.ceil(totalPosts / postsPerPage);
   for (let page = 2; page <= totalPages; page++) {
     entries.push({
-      loc: `${env.NEXTBLOGKIT_SITE_URL}${config.basePath}?page=${page}`,
+      loc: `${env.BLOGPANEL_SITE_URL}${config.basePath}?page=${page}`,
       changefreq: 'weekly',
       priority: '0.5',
     });

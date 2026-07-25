@@ -23,9 +23,9 @@ export function ReadingProgressBar({ className = '' }: ReadingProgressBarProps) 
   }, []);
 
   return (
-    <div className={`nbk-progress-bar ${className}`}>
+    <div className={`nbp-progress-bar ${className}`}>
       <div
-        className="nbk-progress-fill"
+        className="nbp-progress-fill"
         style={{ width: `${progress}%` }}
       />
     </div>

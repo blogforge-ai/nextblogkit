@@ -39,17 +39,17 @@ export function TableOfContentsComponent({ headings, className = '' }: TableOfCo
   if (headings.length === 0) return null;
 
   return (
-    <nav className={`nbk-toc ${className}`}>
-      <h3 className="nbk-toc-title">Table of Contents</h3>
-      <ul className="nbk-toc-list">
+    <nav className={`nbp-toc ${className}`}>
+      <h3 className="nbp-toc-title">Table of Contents</h3>
+      <ul className="nbp-toc-list">
         {headings.map((heading) => (
           <li
             key={heading.id}
-            className={`nbk-toc-item nbk-toc-level-${heading.level} ${
+            className={`nbp-toc-item nbp-toc-level-${heading.level} ${
               activeId === heading.id ? 'active' : ''
             }`}
           >
-            <a href={`#${heading.id}`} className="nbk-toc-link">
+            <a href={`#${heading.id}`} className="nbp-toc-link">
               {heading.text}
             </a>
           </li>

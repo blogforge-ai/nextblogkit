@@ -1,4 +1,4 @@
-// NextBlogKit — Main Entry Point
+// Next BlogPanel — Main Entry Point
 
 // Config
 export { defineConfig, getConfig, getEnvConfig, getBlogConfig } from './lib/config';
@@ -65,7 +65,7 @@ export type {
   UpdateCategoryInput,
   PostListQuery,
   MediaListQuery,
-  NextBlogKitConfig,
+  BlogPanelConfig,
   ApiResponse,
   ApiSuccessResponse,
   ApiErrorResponse,

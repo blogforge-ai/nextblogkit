@@ -84,30 +84,30 @@ export function BlogSearch({
   }, []);
 
   return (
-    <div className={`nbk-search ${className}`} ref={containerRef}>
-      <form onSubmit={handleSubmit} className="nbk-search-form">
+    <div className={`nbp-search ${className}`} ref={containerRef}>
+      <form onSubmit={handleSubmit} className="nbp-search-form">
         <input
           type="search"
           value={query}
           onChange={handleChange}
           placeholder={placeholder}
-          className="nbk-search-input"
+          className="nbp-search-input"
           onFocus={() => results.length > 0 && setShowResults(true)}
         />
-        {loading && <span className="nbk-search-spinner" />}
+        {loading && <span className="nbp-search-spinner" />}
       </form>
 
       {showResults && results.length > 0 && (
-        <div className="nbk-search-results">
+        <div className="nbp-search-results">
           {results.map((result) => (
             <a
               key={result.slug}
               href={`${basePath}/${result.slug}`}
-              className="nbk-search-result"
+              className="nbp-search-result"
               onClick={() => setShowResults(false)}
             >
-              <div className="nbk-search-result-title">{result.title}</div>
-              <div className="nbk-search-result-excerpt">
+              <div className="nbp-search-result-title">{result.title}</div>
+              <div className="nbp-search-result-excerpt">
                 {result.excerpt?.slice(0, 100)}
               </div>
             </a>

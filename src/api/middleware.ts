@@ -24,7 +24,7 @@ export async function requireAuth(request: Request): Promise<NextResponse<ApiErr
   const token = authHeader.replace(/^Bearer\s+/i, '');
 
   // Fast path: master key
-  if (token === env.NEXTBLOGKIT_API_KEY) return null;
+  if (token === env.BLOGPANEL_API_KEY) return null;
 
   // Check DB tokens
   const { verifyApiToken } = await import('../lib/db');
@@ -43,7 +43,7 @@ export function requireMasterAuth(request: Request): NextResponse<ApiErrorRespon
   }
 
   const token = authHeader.replace(/^Bearer\s+/i, '');
-  if (token !== env.NEXTBLOGKIT_API_KEY) {
+  if (token !== env.BLOGPANEL_API_KEY) {
     return jsonError('FORBIDDEN', 'Invalid API key', 403);
   }
 

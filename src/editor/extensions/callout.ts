@@ -36,7 +36,7 @@ export const Callout = Node.create({
   renderHTML({ HTMLAttributes }) {
     return [
       'div',
-      mergeAttributes(HTMLAttributes, { 'data-callout': '', class: `nbk-callout nbk-callout-${HTMLAttributes['data-callout-type'] || 'info'}` }),
+      mergeAttributes(HTMLAttributes, { 'data-callout': '', class: `nbp-callout nbp-callout-${HTMLAttributes['data-callout-type'] || 'info'}` }),
       0,
     ];
   },

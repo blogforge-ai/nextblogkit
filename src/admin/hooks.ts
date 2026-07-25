@@ -19,7 +19,7 @@ export function getBasePath(): string {
 
 function getApiKey(): string {
   if (typeof window === 'undefined') return '';
-  return sessionStorage.getItem('nbk_api_key') || '';
+  return sessionStorage.getItem('blogpanel_api_key') || '';
 }
 
 function getApiBase(): string {

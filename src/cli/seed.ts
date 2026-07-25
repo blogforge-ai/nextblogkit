@@ -1,6 +1,6 @@
 export async function seed() {
   console.log('');
-  console.log('  NextBlogKit — Seeding example content...');
+  console.log('  Next BlogPanel — Seeding example content...');
   console.log('');
 
   try {
@@ -35,9 +35,9 @@ export async function seed() {
     // Create example post
     try {
       await createPost({
-        title: 'Welcome to NextBlogKit',
-        slug: 'welcome-to-nextblogkit',
-        excerpt: 'Your new blog is ready! This is an example post to get you started with NextBlogKit.',
+        title: 'Welcome to Next BlogPanel',
+        slug: 'welcome-to-next-blogpanel',
+        excerpt: 'Your new blog is ready! This is an example post to get you started with Next BlogPanel.',
         content: [
           {
             type: 'heading',
@@ -47,7 +47,7 @@ export async function seed() {
           {
             type: 'paragraph',
             content: [
-              { type: 'text', text: 'Congratulations! Your NextBlogKit blog is up and running. This example post shows you what\u2019s possible.' },
+              { type: 'text', text: 'Congratulations! Your Next BlogPanel blog is up and running. This example post shows you what\u2019s possible.' },
             ],
           },
           {
@@ -72,12 +72,12 @@ export async function seed() {
             ],
           },
         ] as any,
-        contentHTML: '<h2>Getting Started</h2><p>Congratulations! Your NextBlogKit blog is up and running.</p><h2>Features</h2><ul><li>Block editor with slash commands</li><li>Full SEO optimization out of the box</li><li>Media library with R2 storage</li><li>Dynamic sitemap and RSS feed</li></ul>',
+        contentHTML: '<h2>Getting Started</h2><p>Congratulations! Your Next BlogPanel blog is up and running.</p><h2>Features</h2><ul><li>Block editor with slash commands</li><li>Full SEO optimization out of the box</li><li>Media library with R2 storage</li><li>Dynamic sitemap and RSS feed</li></ul>',
         status: 'published',
         categories: ['technology'],
         tags: ['nextjs', 'blog', 'getting-started'],
       });
-      console.log('  ✓ Example post: "Welcome to NextBlogKit"');
+      console.log('  ✓ Example post: "Welcome to Next BlogPanel"');
     } catch (err: any) {
       if (err.code === 11000) {
         console.log('  ⚠ Example post already exists');

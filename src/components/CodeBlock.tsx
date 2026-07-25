@@ -28,14 +28,14 @@ export function CodeBlock({
   };
 
   return (
-    <div className={`nbk-code-block ${className}`}>
-      <div className="nbk-code-header">
-        <span className="nbk-code-lang">{filename || language}</span>
-        <button onClick={handleCopy} className="nbk-code-copy">
+    <div className={`nbp-code-block ${className}`}>
+      <div className="nbp-code-header">
+        <span className="nbp-code-lang">{filename || language}</span>
+        <button onClick={handleCopy} className="nbp-code-copy">
           {copied ? 'Copied!' : 'Copy'}
         </button>
       </div>
-      <pre className={`nbk-code-pre language-${language}`}>
+      <pre className={`nbp-code-pre language-${language}`}>
         <code>{code}</code>
       </pre>
     </div>

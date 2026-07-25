@@ -27,86 +27,86 @@ export function SEOPanel({ seo, onChange, title, slug, excerpt, basePath = '/blo
   const descLength = displayDesc.length;
 
   const titleColor =
-    titleLength >= 50 && titleLength <= 60 ? 'nbk-count-good' : titleLength > 70 ? 'nbk-count-bad' : 'nbk-count-warn';
+    titleLength >= 50 && titleLength <= 60 ? 'nbp-count-good' : titleLength > 70 ? 'nbp-count-bad' : 'nbp-count-warn';
   const descColor =
-    descLength >= 150 && descLength <= 160 ? 'nbk-count-good' : descLength > 170 ? 'nbk-count-bad' : 'nbk-count-warn';
+    descLength >= 150 && descLength <= 160 ? 'nbp-count-good' : descLength > 170 ? 'nbp-count-bad' : 'nbp-count-warn';
 
   return (
-    <div className="nbk-seo-panel">
+    <div className="nbp-seo-panel">
       {/* SERP Preview */}
-      <div className="nbk-serp-preview">
-        <div className="nbk-serp-title">{displayTitle}</div>
-        <div className="nbk-serp-url">{displayUrl}</div>
-        <div className="nbk-serp-desc">{displayDesc.slice(0, 160)}</div>
+      <div className="nbp-serp-preview">
+        <div className="nbp-serp-title">{displayTitle}</div>
+        <div className="nbp-serp-url">{displayUrl}</div>
+        <div className="nbp-serp-desc">{displayDesc.slice(0, 160)}</div>
       </div>
 
       {/* Focus Keyword */}
-      <div className="nbk-field">
-        <label className="nbk-label">Focus Keyword</label>
+      <div className="nbp-field">
+        <label className="nbp-label">Focus Keyword</label>
         <input
           type="text"
           value={focusKeyword}
           onChange={(e) => onChange({ ...seo, focusKeyword: e.target.value })}
-          className="nbk-input"
+          className="nbp-input"
           placeholder="e.g. nextjs blog"
         />
       </div>
 
       {/* Meta Title */}
-      <div className="nbk-field">
-        <label className="nbk-label">
+      <div className="nbp-field">
+        <label className="nbp-label">
           Meta Title <span className={titleColor}>({titleLength}/60)</span>
         </label>
         <input
           type="text"
           value={metaTitle}
           onChange={(e) => onChange({ ...seo, metaTitle: e.target.value })}
-          className="nbk-input"
+          className="nbp-input"
           placeholder={title || 'Custom meta title'}
         />
       </div>
 
       {/* Meta Description */}
-      <div className="nbk-field">
-        <label className="nbk-label">
+      <div className="nbp-field">
+        <label className="nbp-label">
           Meta Description <span className={descColor}>({descLength}/160)</span>
         </label>
         <textarea
           value={metaDescription}
           onChange={(e) => onChange({ ...seo, metaDescription: e.target.value })}
-          className="nbk-textarea"
+          className="nbp-textarea"
           rows={3}
           placeholder={excerpt || 'Custom meta description'}
         />
       </div>
 
       {/* Canonical URL */}
-      <div className="nbk-field">
-        <label className="nbk-label">Canonical URL</label>
+      <div className="nbp-field">
+        <label className="nbp-label">Canonical URL</label>
         <input
           type="url"
           value={canonicalUrl}
           onChange={(e) => onChange({ ...seo, canonicalUrl: e.target.value })}
-          className="nbk-input"
+          className="nbp-input"
           placeholder="https://..."
         />
       </div>
 
       {/* OG Image Override */}
-      <div className="nbk-field">
-        <label className="nbk-label">OG Image Override</label>
+      <div className="nbp-field">
+        <label className="nbp-label">OG Image Override</label>
         <input
           type="url"
           value={ogImage}
           onChange={(e) => onChange({ ...seo, ogImage: e.target.value })}
-          className="nbk-input"
+          className="nbp-input"
           placeholder="https://..."
         />
       </div>
 
       {/* No Index */}
-      <div className="nbk-field">
-        <label className="nbk-checkbox-label">
+      <div className="nbp-field">
+        <label className="nbp-checkbox-label">
           <input
             type="checkbox"
             checked={noIndex}

@@ -90,24 +90,24 @@ export function MediaLibrary() {
   const totalPages = Math.ceil(total / limit);
 
   return (
-    <div className="nbk-media-library">
-      <div className="nbk-page-header">
-        <h1 className="nbk-page-title">Media Library</h1>
-        <label className="nbk-btn nbk-btn-primary">
+    <div className="nbp-media-library">
+      <div className="nbp-page-header">
+        <h1 className="nbp-page-title">Media Library</h1>
+        <label className="nbp-btn nbp-btn-primary">
           {uploading ? 'Uploading...' : 'Upload Files'}
           <input
             type="file"
             multiple
             accept="image/*"
             onChange={(e) => e.target.files && handleUpload(e.target.files)}
-            className="nbk-hidden"
+            className="nbp-hidden"
           />
         </label>
       </div>
 
       {/* Drop Zone */}
       <div
-        className={`nbk-dropzone ${dragOver ? 'active' : ''}`}
+        className={`nbp-dropzone ${dragOver ? 'active' : ''}`}
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={handleDrop}
@@ -117,27 +117,27 @@ export function MediaLibrary() {
 
       {/* Grid */}
       {loading ? (
-        <div className="nbk-loading">Loading media...</div>
+        <div className="nbp-loading">Loading media...</div>
       ) : media.length === 0 ? (
-        <div className="nbk-empty-state">
+        <div className="nbp-empty-state">
           <p>No media files yet. Upload your first image!</p>
         </div>
       ) : (
-        <div className="nbk-media-grid">
+        <div className="nbp-media-grid">
           {media.map((item) => (
             <div
               key={item._id}
-              className={`nbk-media-card ${selected?._id === item._id ? 'selected' : ''}`}
+              className={`nbp-media-card ${selected?._id === item._id ? 'selected' : ''}`}
               onClick={() => setSelected(item)}
             >
-              <div className="nbk-media-thumb">
+              <div className="nbp-media-thumb">
                 <img src={item.url} alt={item.alt || item.originalName} loading="lazy" />
               </div>
-              <div className="nbk-media-info">
-                <div className="nbk-media-name" title={item.originalName}>
+              <div className="nbp-media-info">
+                <div className="nbp-media-name" title={item.originalName}>
                   {item.originalName}
                 </div>
-                <div className="nbk-media-size">{formatSize(item.size)}</div>
+                <div className="nbp-media-size">{formatSize(item.size)}</div>
               </div>
             </div>
           ))}
@@ -146,15 +146,15 @@ export function MediaLibrary() {
 
       {/* Detail Panel */}
       {selected && (
-        <div className="nbk-media-detail">
-          <div className="nbk-media-detail-header">
+        <div className="nbp-media-detail">
+          <div className="nbp-media-detail-header">
             <h3>File Details</h3>
-            <button onClick={() => setSelected(null)} className="nbk-close-btn">
+            <button onClick={() => setSelected(null)} className="nbp-close-btn">
               &times;
             </button>
           </div>
-          <img src={selected.url} alt={selected.alt || ''} className="nbk-media-preview" />
-          <div className="nbk-media-meta">
+          <img src={selected.url} alt={selected.alt || ''} className="nbp-media-preview" />
+          <div className="nbp-media-meta">
             <div><strong>Name:</strong> {selected.originalName}</div>
             <div><strong>Type:</strong> {selected.mimeType}</div>
             <div><strong>Size:</strong> {formatSize(selected.size)}</div>
@@ -163,19 +163,19 @@ export function MediaLibrary() {
             )}
             <div><strong>Uploaded:</strong> {new Date(selected.createdAt).toLocaleString()}</div>
           </div>
-          <div className="nbk-media-url">
-            <label className="nbk-label">URL</label>
+          <div className="nbp-media-url">
+            <label className="nbp-label">URL</label>
             <input
               type="text"
               readOnly
               value={selected.url}
-              className="nbk-input"
+              className="nbp-input"
               onClick={(e) => (e.target as HTMLInputElement).select()}
             />
           </div>
           <button
             onClick={() => handleDelete(selected._id)}
-            className="nbk-btn nbk-btn-danger"
+            className="nbp-btn nbp-btn-danger"
           >
             Delete File
           </button>
@@ -184,12 +184,12 @@ export function MediaLibrary() {
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="nbk-pagination-admin">
-          <button onClick={() => setPage(page - 1)} disabled={page <= 1} className="nbk-btn nbk-btn-sm">
+        <div className="nbp-pagination-admin">
+          <button onClick={() => setPage(page - 1)} disabled={page <= 1} className="nbp-btn nbp-btn-sm">
             Previous
           </button>
           <span>Page {page} of {totalPages}</span>
-          <button onClick={() => setPage(page + 1)} disabled={page >= totalPages} className="nbk-btn nbk-btn-sm">
+          <button onClick={() => setPage(page + 1)} disabled={page >= totalPages} className="nbp-btn nbp-btn-sm">
             Next
           </button>
         </div>

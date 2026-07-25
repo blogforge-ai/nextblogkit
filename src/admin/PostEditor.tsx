@@ -204,11 +204,11 @@ export function PostEditor({ postId }: PostEditorProps) {
 
   if (loading) {
     return (
-      <div className="nbk-post-editor">
-        <div className="nbk-editor-header">
-          <h1 className="nbk-page-title">Loading...</h1>
+      <div className="nbp-post-editor">
+        <div className="nbp-editor-header">
+          <h1 className="nbp-page-title">Loading...</h1>
         </div>
-        <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--nbk-text-muted)' }}>
+        <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--nbp-text-muted)' }}>
           Loading post...
         </div>
       </div>
@@ -216,28 +216,28 @@ export function PostEditor({ postId }: PostEditorProps) {
   }
 
   return (
-    <div className="nbk-post-editor">
-      <div className="nbk-editor-header">
-        <h1 className="nbk-page-title">{postId ? 'Edit Post' : 'New Post'}</h1>
-        <div className="nbk-editor-actions">
-          {lastSaved && <span className="nbk-last-saved">Last saved: {lastSaved}</span>}
+    <div className="nbp-post-editor">
+      <div className="nbp-editor-header">
+        <h1 className="nbp-page-title">{postId ? 'Edit Post' : 'New Post'}</h1>
+        <div className="nbp-editor-actions">
+          {lastSaved && <span className="nbp-last-saved">Last saved: {lastSaved}</span>}
           <button
             onClick={() => handleSave('draft')}
-            className="nbk-btn nbk-btn-secondary"
+            className="nbp-btn nbp-btn-secondary"
             disabled={saving}
           >
             {saving ? 'Saving...' : 'Save Draft'}
           </button>
           <button
             onClick={() => handleSave('published')}
-            className="nbk-btn nbk-btn-primary"
+            className="nbp-btn nbp-btn-primary"
             disabled={saving}
           >
             {saving ? 'Publishing...' : 'Publish'}
           </button>
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="nbk-btn nbk-btn-ghost"
+            className="nbp-btn nbp-btn-ghost"
             title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
           >
             {sidebarOpen ? '⇥' : '⇤'}
@@ -245,17 +245,17 @@ export function PostEditor({ postId }: PostEditorProps) {
         </div>
       </div>
 
-      {error && <div className="nbk-error">{error}</div>}
+      {error && <div className="nbp-error">{error}</div>}
 
-      <div className={`nbk-editor-layout ${sidebarOpen ? '' : 'nbk-sidebar-collapsed'}`}>
+      <div className={`nbp-editor-layout ${sidebarOpen ? '' : 'nbp-sidebar-collapsed'}`}>
         {/* Main Editor */}
-        <div className="nbk-editor-main">
+        <div className="nbp-editor-main">
           <input
             type="text"
             value={title}
             onChange={(e) => handleTitleChange(e.target.value)}
             placeholder="Post title..."
-            className="nbk-title-input"
+            className="nbp-title-input"
           />
 
           <BlogEditor
@@ -269,14 +269,14 @@ export function PostEditor({ postId }: PostEditorProps) {
 
         {/* Sidebar */}
         {sidebarOpen && (
-          <div className="nbk-editor-sidebar">
+          <div className="nbp-editor-sidebar">
             {/* Status */}
-            <div className="nbk-sidebar-section">
-              <h3 className="nbk-sidebar-heading">Publish</h3>
+            <div className="nbp-sidebar-section">
+              <h3 className="nbp-sidebar-heading">Publish</h3>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
-                className="nbk-select"
+                className="nbp-select"
               >
                 <option value="draft">Draft</option>
                 <option value="published">Published</option>
@@ -287,29 +287,29 @@ export function PostEditor({ postId }: PostEditorProps) {
                   type="datetime-local"
                   value={scheduledAt}
                   onChange={(e) => setScheduledAt(e.target.value)}
-                  className="nbk-input"
+                  className="nbp-input"
                 />
               )}
             </div>
 
             {/* Slug */}
-            <div className="nbk-sidebar-section">
-              <h3 className="nbk-sidebar-heading">URL Slug</h3>
+            <div className="nbp-sidebar-section">
+              <h3 className="nbp-sidebar-heading">URL Slug</h3>
               <input
                 type="text"
                 value={slug}
                 onChange={(e) => setSlug(e.target.value)}
-                className="nbk-input"
+                className="nbp-input"
                 placeholder="post-url-slug"
               />
             </div>
 
             {/* Categories */}
-            <div className="nbk-sidebar-section">
-              <h3 className="nbk-sidebar-heading">Categories</h3>
-              <div className="nbk-checkbox-list">
+            <div className="nbp-sidebar-section">
+              <h3 className="nbp-sidebar-heading">Categories</h3>
+              <div className="nbp-checkbox-list">
                 {allCategories.map((cat) => (
-                  <label key={cat.slug} className="nbk-checkbox-label">
+                  <label key={cat.slug} className="nbp-checkbox-label">
                     <input
                       type="checkbox"
                       checked={categories.includes(cat.slug)}
@@ -328,28 +328,28 @@ export function PostEditor({ postId }: PostEditorProps) {
             </div>
 
             {/* Tags */}
-            <div className="nbk-sidebar-section">
-              <h3 className="nbk-sidebar-heading">Tags</h3>
+            <div className="nbp-sidebar-section">
+              <h3 className="nbp-sidebar-heading">Tags</h3>
               <input
                 type="text"
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
-                className="nbk-input"
+                className="nbp-input"
                 placeholder="tag1, tag2, tag3"
               />
             </div>
 
             {/* Cover Image */}
-            <div className="nbk-sidebar-section">
-              <h3 className="nbk-sidebar-heading">Cover Image</h3>
+            <div className="nbp-sidebar-section">
+              <h3 className="nbp-sidebar-heading">Cover Image</h3>
               {coverImageUrl && (
-                <img src={coverImageUrl} alt="Cover" className="nbk-cover-preview" />
+                <img src={coverImageUrl} alt="Cover" className="nbp-cover-preview" />
               )}
               <input
                 type="text"
                 value={coverImageUrl}
                 onChange={(e) => setCoverImageUrl(e.target.value)}
-                className="nbk-input"
+                className="nbp-input"
                 placeholder="Image URL"
               />
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -370,13 +370,13 @@ export function PostEditor({ postId }: PostEditorProps) {
                     };
                     input.click();
                   }}
-                  className="nbk-btn nbk-btn-sm nbk-btn-secondary"
+                  className="nbp-btn nbp-btn-sm nbp-btn-secondary"
                 >
                   Upload New
                 </button>
                 <button
                   onClick={() => openMediaPicker('cover')}
-                  className="nbk-btn nbk-btn-sm nbk-btn-secondary"
+                  className="nbp-btn nbp-btn-sm nbp-btn-secondary"
                 >
                   Choose from Library
                 </button>
@@ -384,34 +384,34 @@ export function PostEditor({ postId }: PostEditorProps) {
             </div>
 
             {/* Author */}
-            <div className="nbk-sidebar-section">
-              <h3 className="nbk-sidebar-heading">Author</h3>
+            <div className="nbp-sidebar-section">
+              <h3 className="nbp-sidebar-heading">Author</h3>
               <input
                 type="text"
                 value={authorName}
                 onChange={(e) => setAuthorName(e.target.value)}
-                className="nbk-input"
+                className="nbp-input"
                 placeholder="Author name"
               />
             </div>
 
             {/* Excerpt */}
-            <div className="nbk-sidebar-section">
-              <h3 className="nbk-sidebar-heading">Excerpt</h3>
+            <div className="nbp-sidebar-section">
+              <h3 className="nbp-sidebar-heading">Excerpt</h3>
               <textarea
                 value={excerpt}
                 onChange={(e) => setExcerpt(e.target.value)}
-                className="nbk-textarea"
+                className="nbp-textarea"
                 rows={3}
                 placeholder="Short description..."
               />
             </div>
 
             {/* SEO Panel */}
-            <div className="nbk-sidebar-section">
+            <div className="nbp-sidebar-section">
               <button
                 onClick={() => setSeoExpanded(!seoExpanded)}
-                className="nbk-sidebar-heading nbk-expandable"
+                className="nbp-sidebar-heading nbp-expandable"
               >
                 SEO Settings {seoExpanded ? '▼' : '▶'}
               </button>
@@ -446,8 +446,8 @@ export function PostEditor({ postId }: PostEditorProps) {
         >
           <div
             style={{
-              background: 'var(--nbk-bg, #fff)',
-              borderRadius: 'var(--nbk-radius, 0.5rem)',
+              background: 'var(--nbp-bg, #fff)',
+              borderRadius: 'var(--nbp-radius, 0.5rem)',
               width: '90%',
               maxWidth: '800px',
               maxHeight: '80vh',
@@ -462,7 +462,7 @@ export function PostEditor({ postId }: PostEditorProps) {
               justifyContent: 'space-between',
               alignItems: 'center',
               padding: '1rem 1.25rem',
-              borderBottom: '1px solid var(--nbk-border, #e5e7eb)',
+              borderBottom: '1px solid var(--nbp-border, #e5e7eb)',
             }}>
               <h2 style={{ margin: 0, fontSize: '1.125rem', fontWeight: 600 }}>
                 Choose from Media Library
@@ -474,7 +474,7 @@ export function PostEditor({ postId }: PostEditorProps) {
                   border: 'none',
                   fontSize: '1.5rem',
                   cursor: 'pointer',
-                  color: 'var(--nbk-text-muted)',
+                  color: 'var(--nbp-text-muted)',
                   lineHeight: 1,
                 }}
               >
@@ -483,11 +483,11 @@ export function PostEditor({ postId }: PostEditorProps) {
             </div>
             <div style={{ padding: '1rem 1.25rem', overflowY: 'auto', flex: 1 }}>
               {mediaLoading ? (
-                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--nbk-text-muted)' }}>
+                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--nbp-text-muted)' }}>
                   Loading media...
                 </div>
               ) : mediaItems.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--nbk-text-muted)' }}>
+                <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--nbp-text-muted)' }}>
                   No media files found. Upload images via the Media Library first.
                 </div>
               ) : (
@@ -502,8 +502,8 @@ export function PostEditor({ postId }: PostEditorProps) {
                       onClick={() => selectMedia({ url: item.url, alt: item.alt || item.originalName })}
                       style={{
                         background: 'none',
-                        border: '2px solid var(--nbk-border, #e5e7eb)',
-                        borderRadius: 'var(--nbk-radius, 0.5rem)',
+                        border: '2px solid var(--nbp-border, #e5e7eb)',
+                        borderRadius: 'var(--nbp-radius, 0.5rem)',
                         padding: '0.25rem',
                         cursor: 'pointer',
                         overflow: 'hidden',
@@ -512,8 +512,8 @@ export function PostEditor({ postId }: PostEditorProps) {
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
-                      onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--nbk-primary, #2563eb)')}
-                      onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--nbk-border, #e5e7eb)')}
+                      onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--nbp-primary, #2563eb)')}
+                      onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--nbp-border, #e5e7eb)')}
                       title={item.originalName}
                     >
                       <img
@@ -523,7 +523,7 @@ export function PostEditor({ postId }: PostEditorProps) {
                           width: '100%',
                           height: '100%',
                           objectFit: 'cover',
-                          borderRadius: 'calc(var(--nbk-radius, 0.5rem) - 4px)',
+                          borderRadius: 'calc(var(--nbp-radius, 0.5rem) - 4px)',
                         }}
                         loading="lazy"
                       />

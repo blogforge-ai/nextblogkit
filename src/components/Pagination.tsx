@@ -42,30 +42,30 @@ export function Pagination({
   }
 
   return (
-    <nav className={`nbk-pagination ${className}`}>
+    <nav className={`nbp-pagination ${className}`}>
       {currentPage > 1 ? (
-        <a href={buildHref(basePath, currentPage - 1, category)} className="nbk-pagination-btn">
+        <a href={buildHref(basePath, currentPage - 1, category)} className="nbp-pagination-btn">
           Previous
         </a>
       ) : (
-        <span className="nbk-pagination-btn disabled">Previous</span>
+        <span className="nbp-pagination-btn disabled">Previous</span>
       )}
 
-      <div className="nbk-pagination-pages">
+      <div className="nbp-pagination-pages">
         {pages.map((page, idx) =>
           typeof page === 'string' ? (
-            <span key={`ellipsis-${idx}`} className="nbk-pagination-ellipsis">
+            <span key={`ellipsis-${idx}`} className="nbp-pagination-ellipsis">
               ...
             </span>
           ) : page === currentPage ? (
-            <span key={page} className="nbk-pagination-page active">
+            <span key={page} className="nbp-pagination-page active">
               {page}
             </span>
           ) : (
             <a
               key={page}
               href={buildHref(basePath, page, category)}
-              className="nbk-pagination-page"
+              className="nbp-pagination-page"
             >
               {page}
             </a>
@@ -74,11 +74,11 @@ export function Pagination({
       </div>
 
       {currentPage < totalPages ? (
-        <a href={buildHref(basePath, currentPage + 1, category)} className="nbk-pagination-btn">
+        <a href={buildHref(basePath, currentPage + 1, category)} className="nbp-pagination-btn">
           Next
         </a>
       ) : (
-        <span className="nbk-pagination-btn disabled">Next</span>
+        <span className="nbp-pagination-btn disabled">Next</span>
       )}
     </nav>
   );

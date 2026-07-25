@@ -24,9 +24,9 @@ export async function getDb(): Promise<Db> {
   if (db) return db;
 
   const env = getEnvConfig();
-  client = new MongoClient(env.NEXTBLOGKIT_MONGODB_URI);
+  client = new MongoClient(env.BLOGPANEL_MONGODB_URI);
   await client.connect();
-  db = client.db(env.NEXTBLOGKIT_MONGODB_DB || undefined);
+  db = client.db(env.BLOGPANEL_MONGODB_DB || undefined);
   return db;
 }
 

@@ -55,50 +55,50 @@ export function Dashboard() {
   }, []);
 
   if (loading) {
-    return <div className="nbk-loading">Loading dashboard...</div>;
+    return <div className="nbp-loading">Loading dashboard...</div>;
   }
 
   return (
-    <div className="nbk-dashboard">
-      <h1 className="nbk-page-title">Dashboard</h1>
+    <div className="nbp-dashboard">
+      <h1 className="nbp-page-title">Dashboard</h1>
 
       {/* Stats Grid */}
-      <div className="nbk-stats-grid">
-        <div className="nbk-stat-card">
-          <div className="nbk-stat-number">{stats.totalPosts}</div>
-          <div className="nbk-stat-label">Total Posts</div>
+      <div className="nbp-stats-grid">
+        <div className="nbp-stat-card">
+          <div className="nbp-stat-number">{stats.totalPosts}</div>
+          <div className="nbp-stat-label">Total Posts</div>
         </div>
-        <div className="nbk-stat-card">
-          <div className="nbk-stat-number">{stats.publishedPosts}</div>
-          <div className="nbk-stat-label">Published</div>
+        <div className="nbp-stat-card">
+          <div className="nbp-stat-number">{stats.publishedPosts}</div>
+          <div className="nbp-stat-label">Published</div>
         </div>
-        <div className="nbk-stat-card">
-          <div className="nbk-stat-number">{stats.draftPosts}</div>
-          <div className="nbk-stat-label">Drafts</div>
+        <div className="nbp-stat-card">
+          <div className="nbp-stat-number">{stats.draftPosts}</div>
+          <div className="nbp-stat-label">Drafts</div>
         </div>
-        <div className="nbk-stat-card">
-          <div className="nbk-stat-number">{stats.totalMedia}</div>
-          <div className="nbk-stat-label">Media Files</div>
+        <div className="nbp-stat-card">
+          <div className="nbp-stat-number">{stats.totalMedia}</div>
+          <div className="nbp-stat-label">Media Files</div>
         </div>
-        <div className="nbk-stat-card">
-          <div className="nbk-stat-number">{stats.totalCategories}</div>
-          <div className="nbk-stat-label">Categories</div>
+        <div className="nbp-stat-card">
+          <div className="nbp-stat-number">{stats.totalCategories}</div>
+          <div className="nbp-stat-label">Categories</div>
         </div>
       </div>
 
-      <div className="nbk-dashboard-grid">
+      <div className="nbp-dashboard-grid">
         {/* Recent Drafts */}
-        <div className="nbk-dashboard-section">
-          <h2 className="nbk-section-title">Recent Drafts</h2>
+        <div className="nbp-dashboard-section">
+          <h2 className="nbp-section-title">Recent Drafts</h2>
           {recentDrafts.length === 0 ? (
-            <p className="nbk-empty-state">No drafts yet</p>
+            <p className="nbp-empty-state">No drafts yet</p>
           ) : (
-            <ul className="nbk-post-list-simple">
+            <ul className="nbp-post-list-simple">
               {recentDrafts.map((post: any) => (
                 <li key={post._id}>
-                  <a href={`/admin/blog/${post._id}/edit`} className="nbk-post-link">
-                    <span className="nbk-post-link-title">{post.title}</span>
-                    <span className="nbk-post-link-date">
+                  <a href={`/admin/blog/${post._id}/edit`} className="nbp-post-link">
+                    <span className="nbp-post-link-title">{post.title}</span>
+                    <span className="nbp-post-link-date">
                       {new Date(post.updatedAt).toLocaleDateString()}
                     </span>
                   </a>
@@ -109,17 +109,17 @@ export function Dashboard() {
         </div>
 
         {/* Recent Published */}
-        <div className="nbk-dashboard-section">
-          <h2 className="nbk-section-title">Recently Published</h2>
+        <div className="nbp-dashboard-section">
+          <h2 className="nbp-section-title">Recently Published</h2>
           {recentPublished.length === 0 ? (
-            <p className="nbk-empty-state">No published posts yet</p>
+            <p className="nbp-empty-state">No published posts yet</p>
           ) : (
-            <ul className="nbk-post-list-simple">
+            <ul className="nbp-post-list-simple">
               {recentPublished.map((post: any) => (
                 <li key={post._id}>
-                  <a href={`/admin/blog/${post._id}/edit`} className="nbk-post-link">
-                    <span className="nbk-post-link-title">{post.title}</span>
-                    <span className="nbk-post-link-date">
+                  <a href={`/admin/blog/${post._id}/edit`} className="nbp-post-link">
+                    <span className="nbp-post-link-title">{post.title}</span>
+                    <span className="nbp-post-link-date">
                       {new Date(post.publishedAt || post.createdAt).toLocaleDateString()}
                     </span>
                   </a>
@@ -131,11 +131,11 @@ export function Dashboard() {
       </div>
 
       {/* Quick Actions */}
-      <div className="nbk-quick-actions">
-        <a href="/admin/blog/new" className="nbk-btn nbk-btn-primary">
+      <div className="nbp-quick-actions">
+        <a href="/admin/blog/new" className="nbp-btn nbp-btn-primary">
           New Post
         </a>
-        <a href="/admin/blog/media" className="nbk-btn nbk-btn-secondary">
+        <a href="/admin/blog/media" className="nbp-btn nbp-btn-secondary">
           Media Library
         </a>
       </div>

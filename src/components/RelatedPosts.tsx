@@ -47,9 +47,9 @@ export function RelatedPosts({
   if (posts.length === 0) return null;
 
   return (
-    <section className={`nbk-related ${className}`}>
-      <h2 className="nbk-related-title">Related Posts</h2>
-      <div className="nbk-related-grid">
+    <section className={`nbp-related ${className}`}>
+      <h2 className="nbp-related-title">Related Posts</h2>
+      <div className="nbp-related-grid">
         {posts.map((post) => (
           <BlogCard key={post._id || post.slug} post={post} basePath={basePath} />
         ))}

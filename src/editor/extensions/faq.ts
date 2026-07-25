@@ -21,7 +21,7 @@ export const FAQItem = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    return ['div', mergeAttributes(HTMLAttributes, { 'data-faq-item': '', class: 'nbk-faq-item' }), 0];
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-faq-item': '', class: 'nbp-faq-item' }), 0];
   },
 });
 
@@ -35,7 +35,7 @@ export const FAQQuestion = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    return ['div', mergeAttributes(HTMLAttributes, { 'data-faq-question': '', class: 'nbk-faq-question' }), 0];
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-faq-question': '', class: 'nbp-faq-question' }), 0];
   },
 });
 
@@ -49,7 +49,7 @@ export const FAQAnswer = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    return ['div', mergeAttributes(HTMLAttributes, { 'data-faq-answer': '', class: 'nbk-faq-answer' }), 0];
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-faq-answer': '', class: 'nbp-faq-answer' }), 0];
   },
 });
 
@@ -64,7 +64,7 @@ export const FAQ = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    return ['div', mergeAttributes(HTMLAttributes, { 'data-faq': '', class: 'nbk-faq' }), 0];
+    return ['div', mergeAttributes(HTMLAttributes, { 'data-faq': '', class: 'nbp-faq' }), 0];
   },
 
   addCommands() {

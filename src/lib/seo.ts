@@ -31,21 +31,21 @@ export interface MetaTags {
 export function generateMetaTags(post: BlogPost): MetaTags {
   const env = getEnvConfig();
   const config = getConfig();
-  const postUrl = `${env.NEXTBLOGKIT_SITE_URL}${config.basePath}/${post.slug}`;
+  const postUrl = `${env.BLOGPANEL_SITE_URL}${config.basePath}/${post.slug}`;
   const title = post.seo?.metaTitle || post.title;
   const description = post.seo?.metaDescription || post.excerpt;
   const canonical = post.seo?.canonicalUrl || postUrl;
   const ogImage = post.seo?.ogImage || post.coverImage?.url;
 
   return {
-    title: `${title} | ${env.NEXTBLOGKIT_SITE_NAME}`,
+    title: `${title} | ${env.BLOGPANEL_SITE_NAME}`,
     description,
     canonical,
     openGraph: {
       title,
       description,
       url: postUrl,
-      siteName: env.NEXTBLOGKIT_SITE_NAME,
+      siteName: env.BLOGPANEL_SITE_NAME,
       type: post.seo?.ogType || 'article',
       images: ogImage
         ? [
@@ -102,7 +102,7 @@ export interface ArticleStructuredData {
 export function generateStructuredData(post: BlogPost): ArticleStructuredData {
   const env = getEnvConfig();
   const config = getConfig();
-  const postUrl = `${env.NEXTBLOGKIT_SITE_URL}${config.basePath}/${post.slug}`;
+  const postUrl = `${env.BLOGPANEL_SITE_URL}${config.basePath}/${post.slug}`;
 
   return {
     '@context': 'https://schema.org',
@@ -119,7 +119,7 @@ export function generateStructuredData(post: BlogPost): ArticleStructuredData {
     },
     publisher: {
       '@type': 'Organization',
-      name: env.NEXTBLOGKIT_SITE_NAME,
+      name: env.BLOGPANEL_SITE_NAME,
     },
     mainEntityOfPage: {
       '@type': 'WebPage',
@@ -184,13 +184,13 @@ export function generateBreadcrumbs(
       '@type': 'ListItem',
       position: 1,
       name: 'Home',
-      item: env.NEXTBLOGKIT_SITE_URL,
+      item: env.BLOGPANEL_SITE_URL,
     },
     {
       '@type': 'ListItem',
       position: 2,
       name: 'Blog',
-      item: `${env.NEXTBLOGKIT_SITE_URL}${config.basePath}`,
+      item: `${env.BLOGPANEL_SITE_URL}${config.basePath}`,
     },
   ];
 
@@ -199,7 +199,7 @@ export function generateBreadcrumbs(
       '@type': 'ListItem',
       position: 3,
       name: categoryName,
-      item: `${env.NEXTBLOGKIT_SITE_URL}${config.basePath}/category/${post.categories[0]}`,
+      item: `${env.BLOGPANEL_SITE_URL}${config.basePath}/category/${post.categories[0]}`,
     });
     items.push({
       '@type': 'ListItem',

@@ -56,7 +56,7 @@ export async function GET(request: Request) {
       totalPages: Math.ceil(result.total / limit),
     });
   } catch (error) {
-    console.error('[nextblogkit] GET /posts error:', error);
+    console.error('[blogpanel] GET /posts error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to fetch posts', 500);
   }
 }
@@ -77,7 +77,7 @@ export async function POST(request: Request) {
     const post = await createPost(parsed.data);
     return jsonSuccess(post, undefined, 201);
   } catch (error) {
-    console.error('[nextblogkit] POST /posts error:', error);
+    console.error('[blogpanel] POST /posts error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to create post', 500);
   }
 }
@@ -104,7 +104,7 @@ export async function PUT(request: Request) {
 
     return jsonSuccess(post);
   } catch (error) {
-    console.error('[nextblogkit] PUT /posts error:', error);
+    console.error('[blogpanel] PUT /posts error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to update post', 500);
   }
 }
@@ -123,7 +123,7 @@ export async function DELETE(request: Request) {
 
     return jsonSuccess({ deleted: true });
   } catch (error) {
-    console.error('[nextblogkit] DELETE /posts error:', error);
+    console.error('[blogpanel] DELETE /posts error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to delete post', 500);
   }
 }

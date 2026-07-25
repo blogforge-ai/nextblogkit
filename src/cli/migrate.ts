@@ -1,6 +1,6 @@
 export async function migrateCommand() {
   console.log('');
-  console.log('  NextBlogKit — Database Migration');
+  console.log('  Next BlogPanel — Database Migration');
   console.log('');
 
   try {

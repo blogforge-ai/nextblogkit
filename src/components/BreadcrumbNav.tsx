@@ -12,17 +12,17 @@ interface BreadcrumbNavProps {
 
 export function BreadcrumbNav({ items, className = '' }: BreadcrumbNavProps) {
   return (
-    <nav className={`nbk-breadcrumb ${className}`} aria-label="Breadcrumb">
-      <ol className="nbk-breadcrumb-list">
+    <nav className={`nbp-breadcrumb ${className}`} aria-label="Breadcrumb">
+      <ol className="nbp-breadcrumb-list">
         {items.map((item, idx) => (
-          <li key={idx} className="nbk-breadcrumb-item">
-            {idx > 0 && <span className="nbk-breadcrumb-sep">/</span>}
+          <li key={idx} className="nbp-breadcrumb-item">
+            {idx > 0 && <span className="nbp-breadcrumb-sep">/</span>}
             {item.href ? (
-              <a href={item.href} className="nbk-breadcrumb-link">
+              <a href={item.href} className="nbp-breadcrumb-link">
                 {item.label}
               </a>
             ) : (
-              <span className="nbk-breadcrumb-current">{item.label}</span>
+              <span className="nbp-breadcrumb-current">{item.label}</span>
             )}
           </li>
         ))}

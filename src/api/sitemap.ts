@@ -12,7 +12,7 @@ export async function GET() {
       },
     });
   } catch (error) {
-    console.error('[nextblogkit] Sitemap generation error:', error);
+    console.error('[blogpanel] Sitemap generation error:', error);
     return new NextResponse('Sitemap generation failed', { status: 500 });
   }
 }

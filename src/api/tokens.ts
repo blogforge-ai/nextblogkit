@@ -10,7 +10,7 @@ export async function GET(request: Request) {
     const tokens = await listApiTokens();
     return jsonSuccess(tokens);
   } catch (error) {
-    console.error('[nextblogkit] GET /tokens error:', error);
+    console.error('[blogpanel] GET /tokens error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to fetch tokens', 500);
   }
 }
@@ -31,7 +31,7 @@ export async function POST(request: Request) {
     const { token, plainToken } = await createApiToken(parsed.data.name);
     return jsonSuccess({ ...token, plainToken }, undefined, 201);
   } catch (error) {
-    console.error('[nextblogkit] POST /tokens error:', error);
+    console.error('[blogpanel] POST /tokens error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to create token', 500);
   }
 }
@@ -50,7 +50,7 @@ export async function DELETE(request: Request) {
 
     return jsonSuccess({ deleted: true });
   } catch (error) {
-    console.error('[nextblogkit] DELETE /tokens error:', error);
+    console.error('[blogpanel] DELETE /tokens error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to delete token', 500);
   }
 }

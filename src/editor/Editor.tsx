@@ -57,7 +57,7 @@ export function BlogEditor({
 
   const defaultUpload = useCallback(async (file: File) => {
     if (!uploadImage) {
-      console.warn('[NextBlogKit] No uploadImage handler provided. Using blob URL — image will not persist across page reloads. Configure Cloudflare R2 for persistent image storage.');
+      console.warn('[Next BlogPanel] No uploadImage handler provided. Using blob URL — image will not persist across page reloads. Configure Cloudflare R2 for persistent image storage.');
       return { url: URL.createObjectURL(file), alt: file.name };
     }
     return uploadImage(file);
@@ -90,7 +90,7 @@ export function BlogEditor({
         dropcursor: { color: '#2563eb', width: 2 },
       }),
       Placeholder.configure({ placeholder }),
-      Link.configure({ openOnClick: false, HTMLAttributes: { class: 'nbk-link' } }),
+      Link.configure({ openOnClick: false, HTMLAttributes: { class: 'nbp-link' } }),
       Underline,
       Highlight.configure({ multicolor: false }),
       Typography,
@@ -122,7 +122,7 @@ export function BlogEditor({
     },
     editorProps: {
       attributes: {
-        class: `nbk-editor-content ${className}`,
+        class: `nbp-editor-content ${className}`,
       },
     },
   });
@@ -149,63 +149,63 @@ export function BlogEditor({
   const readingTime = Math.max(1, Math.ceil(wordCount / 200));
 
   return (
-    <div className="nbk-editor">
+    <div className="nbp-editor">
       {/* Toolbar */}
       {editor && (
-        <div className="nbk-editor-toolbar">
-          <div className="nbk-toolbar-group">
+        <div className="nbp-editor-toolbar">
+          <div className="nbp-toolbar-group">
             <button
               onClick={() => editor.chain().focus().toggleBold().run()}
-              className={editor.isActive('bold') ? 'nbk-toolbar-btn active' : 'nbk-toolbar-btn'}
+              className={editor.isActive('bold') ? 'nbp-toolbar-btn active' : 'nbp-toolbar-btn'}
               title="Bold"
             >
               <strong>B</strong>
             </button>
             <button
               onClick={() => editor.chain().focus().toggleItalic().run()}
-              className={editor.isActive('italic') ? 'nbk-toolbar-btn active' : 'nbk-toolbar-btn'}
+              className={editor.isActive('italic') ? 'nbp-toolbar-btn active' : 'nbp-toolbar-btn'}
               title="Italic"
             >
               <em>I</em>
             </button>
             <button
               onClick={() => editor.chain().focus().toggleUnderline().run()}
-              className={editor.isActive('underline') ? 'nbk-toolbar-btn active' : 'nbk-toolbar-btn'}
+              className={editor.isActive('underline') ? 'nbp-toolbar-btn active' : 'nbp-toolbar-btn'}
               title="Underline"
             >
               <u>U</u>
             </button>
             <button
               onClick={() => editor.chain().focus().toggleStrike().run()}
-              className={editor.isActive('strike') ? 'nbk-toolbar-btn active' : 'nbk-toolbar-btn'}
+              className={editor.isActive('strike') ? 'nbp-toolbar-btn active' : 'nbp-toolbar-btn'}
               title="Strikethrough"
             >
               <s>S</s>
             </button>
             <button
               onClick={() => editor.chain().focus().toggleCode().run()}
-              className={editor.isActive('code') ? 'nbk-toolbar-btn active' : 'nbk-toolbar-btn'}
+              className={editor.isActive('code') ? 'nbp-toolbar-btn active' : 'nbp-toolbar-btn'}
               title="Inline Code"
             >
               {'</>'}
             </button>
             <button
               onClick={() => editor.chain().focus().toggleHighlight().run()}
-              className={editor.isActive('highlight') ? 'nbk-toolbar-btn active' : 'nbk-toolbar-btn'}
+              className={editor.isActive('highlight') ? 'nbp-toolbar-btn active' : 'nbp-toolbar-btn'}
               title="Highlight"
             >
               H
             </button>
           </div>
 
-          <div className="nbk-toolbar-divider" />
+          <div className="nbp-toolbar-divider" />
 
-          <div className="nbk-toolbar-group">
+          <div className="nbp-toolbar-group">
             {[2, 3, 4].map((level) => (
               <button
                 key={level}
                 onClick={() => editor.chain().focus().toggleHeading({ level: level as 2 | 3 | 4 }).run()}
-                className={editor.isActive('heading', { level }) ? 'nbk-toolbar-btn active' : 'nbk-toolbar-btn'}
+                className={editor.isActive('heading', { level }) ? 'nbp-toolbar-btn active' : 'nbp-toolbar-btn'}
                 title={`Heading ${level}`}
               >
                 H{level}
@@ -213,74 +213,74 @@ export function BlogEditor({
             ))}
           </div>
 
-          <div className="nbk-toolbar-divider" />
+          <div className="nbp-toolbar-divider" />
 
-          <div className="nbk-toolbar-group">
+          <div className="nbp-toolbar-group">
             <button
               onClick={() => editor.chain().focus().toggleBulletList().run()}
-              className={editor.isActive('bulletList') ? 'nbk-toolbar-btn active' : 'nbk-toolbar-btn'}
+              className={editor.isActive('bulletList') ? 'nbp-toolbar-btn active' : 'nbp-toolbar-btn'}
               title="Bullet List"
             >
               &#8226;
             </button>
             <button
               onClick={() => editor.chain().focus().toggleOrderedList().run()}
-              className={editor.isActive('orderedList') ? 'nbk-toolbar-btn active' : 'nbk-toolbar-btn'}
+              className={editor.isActive('orderedList') ? 'nbp-toolbar-btn active' : 'nbp-toolbar-btn'}
               title="Numbered List"
             >
               1.
             </button>
             <button
               onClick={() => editor.chain().focus().toggleTaskList().run()}
-              className={editor.isActive('taskList') ? 'nbk-toolbar-btn active' : 'nbk-toolbar-btn'}
+              className={editor.isActive('taskList') ? 'nbp-toolbar-btn active' : 'nbp-toolbar-btn'}
               title="Task List"
             >
               &#9745;
             </button>
           </div>
 
-          <div className="nbk-toolbar-divider" />
+          <div className="nbp-toolbar-divider" />
 
-          <div className="nbk-toolbar-group">
+          <div className="nbp-toolbar-group">
             <button
               onClick={() => editor.chain().focus().toggleBlockquote().run()}
-              className={editor.isActive('blockquote') ? 'nbk-toolbar-btn active' : 'nbk-toolbar-btn'}
+              className={editor.isActive('blockquote') ? 'nbp-toolbar-btn active' : 'nbp-toolbar-btn'}
               title="Quote"
             >
               &ldquo;
             </button>
             <button
               onClick={() => editor.chain().focus().toggleCodeBlock().run()}
-              className={editor.isActive('codeBlock') ? 'nbk-toolbar-btn active' : 'nbk-toolbar-btn'}
+              className={editor.isActive('codeBlock') ? 'nbp-toolbar-btn active' : 'nbp-toolbar-btn'}
               title="Code Block"
             >
               {'{ }'}
             </button>
             <button
               onClick={() => editor.chain().focus().setHorizontalRule().run()}
-              className="nbk-toolbar-btn"
+              className="nbp-toolbar-btn"
               title="Divider"
             >
               &mdash;
             </button>
             <button
               onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run()}
-              className="nbk-toolbar-btn"
+              className="nbp-toolbar-btn"
               title="Table"
             >
               &#8862;
             </button>
           </div>
 
-          <div className="nbk-toolbar-divider" />
+          <div className="nbp-toolbar-divider" />
 
-          <div className="nbk-toolbar-group">
+          <div className="nbp-toolbar-group">
             <button
               onClick={() => {
                 const url = window.prompt('Enter URL');
                 if (url) editor.chain().focus().setLink({ href: url }).run();
               }}
-              className={editor.isActive('link') ? 'nbk-toolbar-btn active' : 'nbk-toolbar-btn'}
+              className={editor.isActive('link') ? 'nbp-toolbar-btn active' : 'nbp-toolbar-btn'}
               title="Link"
             >
               &#128279;
@@ -296,7 +296,7 @@ export function BlogEditor({
                 };
                 input.click();
               }}
-              className="nbk-toolbar-btn"
+              className="nbp-toolbar-btn"
               title="Upload Image"
             >
               &#128247;
@@ -309,7 +309,7 @@ export function BlogEditor({
                     editor.chain().focus().setImage({ src: result.url, alt: result.alt || '' }).run();
                   }
                 }}
-                className="nbk-toolbar-btn"
+                className="nbp-toolbar-btn"
                 title="Choose from Media Library"
               >
                 &#128444;
@@ -322,7 +322,7 @@ export function BlogEditor({
       {/* Bubble Menu */}
       {editor && (
         <BubbleMenu editor={editor} tippyOptions={{ duration: 100 }}>
-          <div className="nbk-bubble-menu">
+          <div className="nbp-bubble-menu">
             <button onClick={() => editor.chain().focus().toggleBold().run()} className={editor.isActive('bold') ? 'active' : ''}>B</button>
             <button onClick={() => editor.chain().focus().toggleItalic().run()} className={editor.isActive('italic') ? 'active' : ''}>I</button>
             <button onClick={() => editor.chain().focus().toggleCode().run()} className={editor.isActive('code') ? 'active' : ''}>{'</>'}</button>
@@ -345,7 +345,7 @@ export function BlogEditor({
       {/* Slash Command Menu */}
       {slashState.isOpen && slashState.position && (
         <div
-          className="nbk-slash-menu"
+          className="nbp-slash-menu"
           style={{
             position: 'fixed',
             top: slashState.position.top,
@@ -355,16 +355,16 @@ export function BlogEditor({
           {slashState.items.map((item: SlashCommandItem, index: number) => (
             <button
               key={item.title}
-              className={`nbk-slash-item ${index === slashState.selectedIndex ? 'selected' : ''}`}
+              className={`nbp-slash-item ${index === slashState.selectedIndex ? 'selected' : ''}`}
               onMouseDown={(e) => {
                 e.preventDefault();
                 editor!.storage.slashCommand.deleteSlashAndRun(item);
               }}
             >
-              <span className="nbk-slash-icon">{item.icon}</span>
+              <span className="nbp-slash-icon">{item.icon}</span>
               <div>
-                <div className="nbk-slash-title">{item.title}</div>
-                <div className="nbk-slash-desc">{item.description}</div>
+                <div className="nbp-slash-title">{item.title}</div>
+                <div className="nbp-slash-desc">{item.description}</div>
               </div>
             </button>
           ))}
@@ -372,10 +372,10 @@ export function BlogEditor({
       )}
 
       {/* Status Bar */}
-      <div className="nbk-editor-status">
+      <div className="nbp-editor-status">
         <span>{wordCount} words</span>
         <span>{readingTime} min read</span>
-        {isSaving && <span className="nbk-saving">Saving...</span>}
+        {isSaving && <span className="nbp-saving">Saving...</span>}
       </div>
     </div>
   );

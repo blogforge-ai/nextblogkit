@@ -35,13 +35,13 @@ loadEnvFile(resolve(cwd, '.env'));
 const program = new Command();
 
 program
-  .name('nextblogkit')
-  .description('NextBlogKit — Blog engine for Next.js')
+  .name('next-blogpanel')
+  .description('Next BlogPanel — Blog engine for Next.js')
   .version('0.1.0');
 
 program
   .command('init')
-  .description('Initialize NextBlogKit in your Next.js project')
+  .description('Initialize Next BlogPanel in your Next.js project')
   .option('--blog-path <path>', 'Blog base path', '/blog')
   .option('--admin-path <path>', 'Admin panel path', '/admin/blog')
   .option('--api-path <path>', 'API base path', '/api/blog')

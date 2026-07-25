@@ -21,7 +21,7 @@ export async function GET(request: Request) {
     const categories = await listCategories();
     return jsonSuccess(categories);
   } catch (error) {
-    console.error('[nextblogkit] GET /categories error:', error);
+    console.error('[blogpanel] GET /categories error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to fetch categories', 500);
   }
 }
@@ -42,7 +42,7 @@ export async function POST(request: Request) {
     const category = await createCategory(parsed.data);
     return jsonSuccess(category, undefined, 201);
   } catch (error) {
-    console.error('[nextblogkit] POST /categories error:', error);
+    console.error('[blogpanel] POST /categories error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to create category', 500);
   }
 }
@@ -69,7 +69,7 @@ export async function PUT(request: Request) {
 
     return jsonSuccess(category);
   } catch (error) {
-    console.error('[nextblogkit] PUT /categories error:', error);
+    console.error('[blogpanel] PUT /categories error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to update category', 500);
   }
 }
@@ -88,7 +88,7 @@ export async function DELETE(request: Request) {
 
     return jsonSuccess({ deleted: true });
   } catch (error) {
-    console.error('[nextblogkit] DELETE /categories error:', error);
+    console.error('[blogpanel] DELETE /categories error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to delete category', 500);
   }
 }

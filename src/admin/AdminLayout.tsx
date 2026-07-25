@@ -43,7 +43,7 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
     if (typeof window === 'undefined') return;
     setCurrentPath(window.location.pathname);
 
-    const stored = sessionStorage.getItem('nbk_api_key');
+    const stored = sessionStorage.getItem('blogpanel_api_key');
     const key = stored || apiKey;
     if (!key) {
       setInitializing(false);
@@ -58,7 +58,7 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
         if (res.ok) {
           setIsAuthenticated(true);
         } else {
-          sessionStorage.removeItem('nbk_api_key');
+          sessionStorage.removeItem('blogpanel_api_key');
         }
       })
       .catch(() => {
@@ -85,7 +85,7 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
       });
 
       if (res.ok) {
-        sessionStorage.setItem('nbk_api_key', inputKey);
+        sessionStorage.setItem('blogpanel_api_key', inputKey);
         setIsAuthenticated(true);
       } else {
         setLoginError('Invalid API key');
@@ -99,9 +99,9 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
 
   if (initializing) {
     return (
-      <div className="nbk-admin-login">
-        <div className="nbk-login-card">
-          <p className="nbk-login-subtitle">Verifying...</p>
+      <div className="nbp-admin-login">
+        <div className="nbp-login-card">
+          <p className="nbp-login-subtitle">Verifying...</p>
         </div>
       </div>
     );
@@ -109,22 +109,22 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
 
   if (!isAuthenticated) {
     return (
-      <div className="nbk-admin-login">
-        <div className="nbk-login-card">
-          <h1 className="nbk-login-title">Blog Admin</h1>
-          <p className="nbk-login-subtitle">Enter your API key to continue</p>
+      <div className="nbp-admin-login">
+        <div className="nbp-login-card">
+          <h1 className="nbp-login-title">Blog Admin</h1>
+          <p className="nbp-login-subtitle">Enter your API key to continue</p>
           <form onSubmit={handleLogin}>
             <input
               type="password"
               value={inputKey}
               onChange={(e) => setInputKey(e.target.value)}
               placeholder="Enter API key"
-              className="nbk-login-input"
+              className="nbp-login-input"
               autoFocus
               disabled={loginLoading}
             />
-            {loginError && <p className="nbk-login-error">{loginError}</p>}
-            <button type="submit" className="nbk-login-btn" disabled={loginLoading}>
+            {loginError && <p className="nbp-login-error">{loginError}</p>}
+            <button type="submit" className="nbp-login-btn" disabled={loginLoading}>
               {loginLoading ? 'Verifying...' : 'Sign In'}
             </button>
           </form>
@@ -134,46 +134,46 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
   }
 
   return (
-    <div className="nbk-admin">
+    <div className="nbp-admin">
       {/* Sidebar */}
-      <aside className={`nbk-admin-sidebar ${sidebarOpen ? 'open' : 'closed'}`}>
-        <div className="nbk-sidebar-header">
-          <h2 className="nbk-sidebar-title">NextBlogKit</h2>
+      <aside className={`nbp-admin-sidebar ${sidebarOpen ? 'open' : 'closed'}`}>
+        <div className="nbp-sidebar-header">
+          <h2 className="nbp-sidebar-title">Next BlogPanel</h2>
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="nbk-sidebar-toggle"
+            className="nbp-sidebar-toggle"
           >
             {sidebarOpen ? '\u2190' : '\u2192'}
           </button>
         </div>
-        <nav className="nbk-sidebar-nav">
+        <nav className="nbp-sidebar-nav">
           {buildNavItems(adminPath).map((item) => (
             <a
               key={item.href}
               href={item.href}
-              className={`nbk-sidebar-link ${currentPath === item.href ? 'active' : ''}`}
+              className={`nbp-sidebar-link ${currentPath === item.href ? 'active' : ''}`}
             >
-              <span className="nbk-sidebar-icon">{item.icon}</span>
+              <span className="nbp-sidebar-icon">{item.icon}</span>
               {sidebarOpen && <span>{item.label}</span>}
             </a>
           ))}
         </nav>
-        <div className="nbk-sidebar-footer">
+        <div className="nbp-sidebar-footer">
           <button
             onClick={() => {
-              sessionStorage.removeItem('nbk_api_key');
+              sessionStorage.removeItem('blogpanel_api_key');
               setIsAuthenticated(false);
             }}
-            className="nbk-sidebar-link"
+            className="nbp-sidebar-link"
           >
-            <span className="nbk-sidebar-icon">🚪</span>
+            <span className="nbp-sidebar-icon">🚪</span>
             {sidebarOpen && <span>Sign Out</span>}
           </button>
         </div>
       </aside>
 
       {/* Main Content */}
-      <main className="nbk-admin-main">
+      <main className="nbp-admin-main">
         {children}
       </main>
     </div>

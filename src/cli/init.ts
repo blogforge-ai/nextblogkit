@@ -32,12 +32,12 @@ export async function init(options: InitOptions) {
     : path.join(cwd, 'app');
 
   if (!fs.existsSync(appDir)) {
-    console.error('Error: No app/ directory found. NextBlogKit requires the Next.js App Router.');
+    console.error('Error: No app/ directory found. Next BlogPanel requires the Next.js App Router.');
     process.exit(1);
   }
 
   console.log('');
-  console.log('  NextBlogKit — Initializing...');
+  console.log('  Next BlogPanel — Initializing...');
   console.log('');
 
   const templates = getTemplates(options);
@@ -60,11 +60,11 @@ export async function init(options: InitOptions) {
   }
 
   // Create config file
-  const configPath = path.join(cwd, 'nextblogkit.config.ts');
+  const configPath = path.join(cwd, 'next-blogpanel.config.ts');
   if (!fs.existsSync(configPath)) {
     fs.writeFileSync(
       configPath,
-      `import { defineConfig } from 'nextblogkit';
+      `import { defineConfig } from 'next-blogpanel';
 
 export default defineConfig({
   basePath: '${options.blogPath}',
@@ -76,7 +76,7 @@ export default defineConfig({
 });
 `
     );
-    console.log('  ✓ nextblogkit.config.ts');
+    console.log('  ✓ next-blogpanel.config.ts');
   }
 
   // Create .env.local.example
@@ -84,25 +84,25 @@ export default defineConfig({
   if (!fs.existsSync(envExamplePath)) {
     fs.writeFileSync(
       envExamplePath,
-      `# NextBlogKit Configuration
+      `# Next BlogPanel Configuration
 # Copy this to .env.local and fill in your values
 
 # MongoDB Connection
-NEXTBLOGKIT_MONGODB_URI=mongodb+srv://user:pass@cluster.mongodb.net/mydb
+BLOGPANEL_MONGODB_URI=mongodb+srv://user:pass@cluster.mongodb.net/mydb
 
 # Cloudflare R2 Storage
-NEXTBLOGKIT_R2_ACCOUNT_ID=your-account-id
-NEXTBLOGKIT_R2_ACCESS_KEY=your-access-key
-NEXTBLOGKIT_R2_SECRET_KEY=your-secret-key
-NEXTBLOGKIT_R2_BUCKET=blog-media
-NEXTBLOGKIT_R2_PUBLIC_URL=https://media.yourdomain.com
+BLOGPANEL_R2_ACCOUNT_ID=your-account-id
+BLOGPANEL_R2_ACCESS_KEY=your-access-key
+BLOGPANEL_R2_SECRET_KEY=your-secret-key
+BLOGPANEL_R2_BUCKET=blog-media
+BLOGPANEL_R2_PUBLIC_URL=https://media.yourdomain.com
 
 # Authentication
-NEXTBLOGKIT_API_KEY=your-secure-api-key-must-be-at-least-32-characters-long
+BLOGPANEL_API_KEY=your-secure-api-key-must-be-at-least-32-characters-long
 
 # Site Info
-NEXTBLOGKIT_SITE_URL=https://yourdomain.com
-NEXTBLOGKIT_SITE_NAME="Your Site Name"
+BLOGPANEL_SITE_URL=https://yourdomain.com
+BLOGPANEL_SITE_NAME="Your Site Name"
 `
     );
     console.log('  ✓ .env.local.example');
