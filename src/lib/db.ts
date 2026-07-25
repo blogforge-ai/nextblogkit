@@ -54,7 +54,7 @@ export async function ensureIndexes(): Promise<void> {
 
   const media = database.collection('nbk_media');
   await media.createIndex({ createdAt: -1 });
-  await media.createIndex({ r2Key: 1 }, { unique: true });
+  await media.createIndex({ storageKey: 1 }, { unique: true });
 
   const tokens = database.collection('nbk_api_tokens');
   await tokens.createIndex({ tokenHash: 1 }, { unique: true });

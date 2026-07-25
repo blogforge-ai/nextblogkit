@@ -53,7 +53,8 @@ export const MediaSchema = z.object({
   size: z.number(),
   width: z.number().optional(),
   height: z.number().optional(),
-  r2Key: z.string(),
+  storageKey: z.string(),
+  provider: z.enum(['gridfs', 'r2']),
   url: z.string().url(),
   alt: z.string().optional(),
   caption: z.string().optional(),
@@ -68,7 +69,8 @@ export interface Media {
   size: number;
   width?: number;
   height?: number;
-  r2Key: string;
+  storageKey: string;
+  provider: 'gridfs' | 'r2';
   url: string;
   alt?: string;
   caption?: string;
