@@ -1,6 +1,55 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { getStorageProvider, GridFSStorageProvider, R2StorageProvider } from '../../src/lib/storage';
+import {
+  getStorageProvider,
+  getStorageProviderByName,
+  registerStorageProvider,
+  unregisterStorageProvider,
+  listStorageProviderNames,
+  isStorageProviderRegistered,
+  resetStorageProviders,
+  StorageProviderNotRegisteredError,
+  GridFSStorageProvider,
+  R2StorageProvider,
+  generateKey,
+} from '../../src/lib/storage';
+import type { StorageProvider, MediaUploadResult, StorageObject } from '../../src/lib/storage';
 import { resetEnvCache, setConfig, resetConfig, ConfigNotInstalledError } from '../../src/lib/config';
+
+/**
+ * Stands in for a third-party backend (Vercel Blob, Supabase, B2, ...): the
+ * whole thing a reader is told they can write, in the shape docs/storage.md
+ * documents. Returns absolute URLs, as an off-origin backend would, to prove
+ * nothing in the pipeline assumes the root-relative form GridFS produces.
+ */
+class MemoryStorageProvider implements StorageProvider {
+  readonly name: string;
+  readonly objects = new Map<string, { body: Buffer; contentType: string; at: Date }>();
+
+  constructor(name: string) {
+    this.name = name;
+  }
+
+  async upload(file: Buffer, filename: string, contentType: string): Promise<MediaUploadResult> {
+    const key = generateKey(filename);
+    this.objects.set(key, { body: file, contentType, at: new Date() });
+    return {
+      key,
+      url: `https://cdn.example.test/${key}`,
+      size: file.length,
+      contentType,
+    };
+  }
+
+  async delete(key: string): Promise<void> {
+    this.objects.delete(key);
+  }
+
+  async list(prefix = 'media/'): Promise<StorageObject[]> {
+    return [...this.objects.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([key, o]) => ({ key, size: o.body.length, lastModified: o.at }));
+  }
+}
 
 const SCAFFOLDED = { basePath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog' };
 
@@ -45,6 +94,159 @@ describe('getStorageProvider', () => {
   it('each provider reports its own name', () => {
     expect(new GridFSStorageProvider().name).toBe('gridfs');
     expect(new R2StorageProvider().name).toBe('r2');
+  });
+});
+
+describe('custom storage providers', () => {
+  beforeEach(() => {
+    clearR2();
+    resetStorageProviders();
+  });
+  afterEach(() => {
+    clearR2();
+    resetStorageProviders();
+  });
+
+  it('round-trips upload, list and delete through a registered third-party backend', async () => {
+    const provider = registerStorageProvider(new MemoryStorageProvider('memory-cdn'));
+
+    const uploaded = await provider.upload(Buffer.from('hello memory'), 'photo.webp', 'image/webp');
+    expect(uploaded.key).toMatch(/^media\/\d{4}\/\d{2}\/[0-9a-f]+-photo\.webp$/);
+    expect(uploaded.url).toBe(`https://cdn.example.test/${uploaded.key}`);
+
+    // Resolution by name is the whole point: this is the call DELETE makes
+    // from a stored Media.provider, and it must reach the same live instance
+    // that holds the bytes — not a fresh, empty one.
+    const resolved = getStorageProviderByName('memory-cdn');
+    expect(resolved).toBe(provider);
+    expect((await resolved.list()).map((o) => o.key)).toContain(uploaded.key);
+
+    await resolved.delete(uploaded.key);
+    expect((await provider.list()).map((o) => o.key)).not.toContain(uploaded.key);
+  });
+
+  it('throws StorageProviderNotRegisteredError for an unknown name — never a silent default', () => {
+    // The failure being guarded: falling back to GridFS here would return a
+    // provider that resolves cleanly, deletes nothing (generateKey() shapes
+    // are identical across backends, so the key simply isn't found), and
+    // reports success — stranding the object with nothing logged.
+    let thrown: unknown;
+    try {
+      getStorageProviderByName('not-registered-anywhere');
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(thrown).toBeInstanceOf(StorageProviderNotRegisteredError);
+    expect(thrown).not.toBeInstanceOf(GridFSStorageProvider);
+    const error = thrown as StorageProviderNotRegisteredError;
+    expect(error.providerName).toBe('not-registered-anywhere');
+    // Actionable, not just loud: names what *is* resolvable and what to do.
+    expect(error.available).toEqual(['gridfs', 'r2']);
+    expect(error.message).toContain('registerStorageProvider');
+    expect(error.message).toContain("'gridfs'");
+  });
+
+  it('still resolves both built-ins after custom providers are registered', () => {
+    registerStorageProvider(new MemoryStorageProvider('memory-extra'));
+
+    expect(getStorageProviderByName('gridfs')).toBeInstanceOf(GridFSStorageProvider);
+    expect(getStorageProviderByName('r2')).toBeInstanceOf(R2StorageProvider);
+    expect(listStorageProviderNames()).toEqual(['gridfs', 'r2', 'memory-extra']);
+  });
+
+  it('refuses to register over a built-in name', () => {
+    for (const reserved of ['gridfs', 'r2']) {
+      expect(() => registerStorageProvider(new MemoryStorageProvider(reserved))).toThrow(
+        /reserved/i
+      );
+    }
+    // And the built-ins are untouched by the attempt.
+    expect(getStorageProviderByName('gridfs')).toBeInstanceOf(GridFSStorageProvider);
+    expect(getStorageProviderByName('r2')).toBeInstanceOf(R2StorageProvider);
+  });
+
+  it('rejects a provider that could not have its objects deleted later', () => {
+    expect(() => registerStorageProvider(new MemoryStorageProvider(''))).toThrow(/non-empty/i);
+    expect(() =>
+      registerStorageProvider({ name: 'half-baked', upload: async () => ({}) } as never)
+    ).toThrow(/delete\(\)/);
+  });
+
+  it('treats re-registration of the same name as last-write-wins, not an error', () => {
+    // Every per-route copy of the generated setup module evaluates its own
+    // `new MyProvider()`, so duplicate registration is the normal case under
+    // Next.js bundling — exactly as repeated setConfig() calls are.
+    const first = registerStorageProvider(new MemoryStorageProvider('memory-dupe'));
+    const second = registerStorageProvider(new MemoryStorageProvider('memory-dupe'));
+
+    expect(second).not.toBe(first);
+    expect(getStorageProviderByName('memory-dupe')).toBe(second);
+    expect(listStorageProviderNames().filter((n) => n === 'memory-dupe')).toHaveLength(1);
+  });
+
+  it('registers into a globalThis slot, so a second module copy sees the same registry', () => {
+    // The per-route module duplication guard. A module-scoped Map would make
+    // resolution depend on which route entry happened to run registration —
+    // an upload that works and a delete that throws, in the same deployment.
+    registerStorageProvider(new MemoryStorageProvider('memory-global'));
+
+    const slot = (globalThis as Record<symbol, unknown>)[
+      Symbol.for('next-blogpanel.storage.registry.v1')
+    ] as Map<string, StorageProvider>;
+
+    expect(slot).toBeInstanceOf(Map);
+    expect(slot.get('memory-global')!.name).toBe('memory-global');
+  });
+
+  it('unregisters, and the name stops resolving', () => {
+    registerStorageProvider(new MemoryStorageProvider('memory-temp'));
+    expect(isStorageProviderRegistered('memory-temp')).toBe(true);
+
+    expect(unregisterStorageProvider('memory-temp')).toBe(true);
+    expect(isStorageProviderRegistered('memory-temp')).toBe(false);
+    expect(() => getStorageProviderByName('memory-temp')).toThrow(
+      StorageProviderNotRegisteredError
+    );
+  });
+
+  it('BLOGPANEL_STORAGE selects a registered custom provider by name', () => {
+    const provider = registerStorageProvider(new MemoryStorageProvider('memory-forced'));
+    process.env.BLOGPANEL_STORAGE = 'memory-forced';
+    resetEnvCache();
+
+    expect(getStorageProvider()).toBe(provider);
+  });
+
+  it('BLOGPANEL_STORAGE naming an unregistered provider throws instead of auto-selecting', () => {
+    // Covers the typo case the old z.enum(['gridfs','r2']) used to catch.
+    // Falling through to the automatic GridFS/R2 choice would silently write
+    // uploads to a backend the operator explicitly said not to use.
+    process.env.BLOGPANEL_STORAGE = 'memroy-cdn';
+    resetEnvCache();
+
+    expect(() => getStorageProvider()).toThrow(StorageProviderNotRegisteredError);
+    expect(() => getStorageProvider()).toThrow(/memroy-cdn/);
+  });
+
+  it('treats a blank BLOGPANEL_STORAGE as unset rather than as a provider name', () => {
+    process.env.BLOGPANEL_STORAGE = '';
+    resetEnvCache();
+    expect(getStorageProvider()).toBeInstanceOf(GridFSStorageProvider);
+
+    process.env.BLOGPANEL_STORAGE = '   ';
+    resetEnvCache();
+    expect(getStorageProvider()).toBeInstanceOf(GridFSStorageProvider);
+  });
+
+  it('leaves the GridFS default and R2 auto-selection intact', () => {
+    registerStorageProvider(new MemoryStorageProvider('memory-bystander'));
+
+    expect(getStorageProvider()).toBeInstanceOf(GridFSStorageProvider);
+
+    Object.assign(process.env, R2_VARS);
+    resetEnvCache();
+    expect(getStorageProvider()).toBeInstanceOf(R2StorageProvider);
   });
 });
 

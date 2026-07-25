@@ -2,7 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import sharp from 'sharp';
 import { DELETE, POST } from '../../src/api/media';
 import * as db from '../../src/lib/db';
-import { GridFSStorageProvider } from '../../src/lib/storage';
+import {
+  GridFSStorageProvider,
+  registerStorageProvider,
+  resetStorageProviders,
+  generateKey,
+} from '../../src/lib/storage';
+import type { StorageProvider, MediaUploadResult, StorageObject } from '../../src/lib/storage';
 import { resetEnvCache, resetConfig, setConfig } from '../../src/lib/config';
 
 const SCAFFOLDED = { basePath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog' };
@@ -292,6 +298,179 @@ describe('POST /api/blog/media — rolls back uploads when createMedia fails', (
     // At least the original was uploaded and kept (no rollback fired).
     const after = await gridfs.list();
     expect(after.length).toBeGreaterThan(before.length);
+  });
+});
+
+/** A third-party backend, end to end through the real route handlers. */
+class MemoryStorageProvider implements StorageProvider {
+  readonly name: string;
+  readonly objects = new Map<string, Buffer>();
+
+  constructor(name: string) {
+    this.name = name;
+  }
+
+  async upload(file: Buffer, filename: string, contentType: string): Promise<MediaUploadResult> {
+    const key = generateKey(filename);
+    this.objects.set(key, file);
+    return { key, url: `https://cdn.example.test/${key}`, size: file.length, contentType };
+  }
+
+  async delete(key: string): Promise<void> {
+    this.objects.delete(key);
+  }
+
+  async list(prefix = 'media/'): Promise<StorageObject[]> {
+    return [...this.objects.entries()]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([key, body]) => ({ key, size: body.length, lastModified: new Date() }));
+  }
+}
+
+describe('a registered third-party provider, end to end', () => {
+  // The claim the design spec made and 1.0 did not deliver: bring your own
+  // backend, have it written to, and — the part that silently breaks if
+  // Media.provider cannot record it — have it deleted from.
+  afterEach(resetStorageProviders);
+
+  it('uploads through a custom backend and records its name on the media document', async () => {
+    const provider = registerStorageProvider(new MemoryStorageProvider('memory-cdn'));
+    process.env.BLOGPANEL_STORAGE = 'memory-cdn';
+    resetEnvCache();
+
+    const formData = new FormData();
+    formData.append('file', await jpegFile());
+
+    const response = await POST(
+      authedRequest('http://localhost/api/blog/media', { method: 'POST', body: formData })
+    );
+
+    expect(response.status).toBe(201);
+    const body = await response.json();
+    expect(body.data.provider).toBe('memory-cdn');
+    // Absolute URLs must survive the pipeline unaltered — url.ts only prefixes
+    // root-relative ones, and an off-origin backend returns absolute.
+    expect(body.data.url).toBe(`https://cdn.example.test/${body.data.storageKey}`);
+
+    // The bytes are in the custom backend, and nowhere near GridFS.
+    expect(provider.objects.has(body.data.storageKey)).toBe(true);
+    const gridfs = await new GridFSStorageProvider().list();
+    expect(gridfs.map((o) => o.key)).not.toContain(body.data.storageKey);
+
+    // Listing goes through the same backend the upload used.
+    expect((await provider.list()).map((o) => o.key)).toContain(body.data.storageKey);
+  });
+
+  it('deletes from the custom backend named on the document, even when another is configured', async () => {
+    const provider = registerStorageProvider(new MemoryStorageProvider('memory-cdn'));
+    const uploaded = await provider.upload(Buffer.from('custom bytes'), 'photo.webp', 'image/webp');
+
+    const media = await db.createMedia({
+      filename: 'photo.webp',
+      originalName: 'photo.jpg',
+      mimeType: 'image/webp',
+      size: uploaded.size,
+      storageKey: uploaded.key,
+      provider: 'memory-cdn',
+      url: uploaded.url,
+      alt: '',
+      caption: '',
+      createdAt: new Date(),
+    });
+
+    // The install has since moved to GridFS for new uploads. This object did
+    // not move with it.
+    process.env.BLOGPANEL_STORAGE = 'gridfs';
+    resetEnvCache();
+
+    const response = await DELETE(
+      authedRequest(`http://localhost/api/blog/media?id=${media._id.toString()}`, {
+        method: 'DELETE',
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual({
+      deleted: true,
+      storageDeleted: true,
+      storageKey: uploaded.key,
+      provider: 'memory-cdn',
+    });
+
+    // The proof: gone from the backend that actually held it.
+    expect(provider.objects.has(uploaded.key)).toBe(false);
+    expect((await provider.list()).map((o) => o.key)).not.toContain(uploaded.key);
+  });
+
+  it('refuses loudly — and keeps the row — when the recorded provider is not registered', async () => {
+    // Without a registry, widening Media.provider to a string would resolve
+    // this to the configured default, which finds no such key, reports
+    // storageDeleted: true, and strands the object forever. That is the exact
+    // GridFS -> R2 bug this release already fixed once.
+    const gridfs = new GridFSStorageProvider();
+    const decoy = await gridfs.upload(Buffer.from('decoy'), 'decoy.webp', 'image/webp');
+
+    const media = await db.createMedia({
+      filename: 'stranded.webp',
+      originalName: 'stranded.jpg',
+      mimeType: 'image/webp',
+      size: 42,
+      // Same shape as every other key, so a wrong provider would not error.
+      storageKey: decoy.key,
+      provider: 'provider-that-was-removed',
+      url: 'https://cdn.example.test/media/2026/07/deadbeef-stranded.webp',
+      alt: '',
+      caption: '',
+      createdAt: new Date(),
+    });
+
+    process.env.BLOGPANEL_STORAGE = 'gridfs';
+    resetEnvCache();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const response = await DELETE(
+      authedRequest(`http://localhost/api/blog/media?id=${media._id.toString()}`, {
+        method: 'DELETE',
+      })
+    );
+
+    expect(response.status).toBe(500);
+    const body = await response.json();
+    expect(body.success).toBe(false);
+    expect(body.error.code).toBe('STORAGE_PROVIDER_NOT_REGISTERED');
+    expect(body.error.message).toContain('provider-that-was-removed');
+    expect(body.error.message).toContain('registerStorageProvider');
+    expect(errorSpy).toHaveBeenCalled();
+
+    // Nothing was deleted from the default backend on the way past.
+    expect((await gridfs.list()).map((o) => o.key)).toContain(decoy.key);
+
+    // And the row survives, so this is recoverable: register the provider and
+    // retry. Resolving after the delete would have destroyed the only record
+    // of which backend held the object and under what key.
+    const stillThere = await db.getMediaById(media._id.toString());
+    expect(stillThere).not.toBeNull();
+    expect(stillThere!.storageKey).toBe(decoy.key);
+
+    errorSpy.mockRestore();
+    await gridfs.delete(decoy.key);
+  });
+
+  it('refuses the upload when BLOGPANEL_STORAGE names an unregistered provider', async () => {
+    process.env.BLOGPANEL_STORAGE = 'never-registered';
+    resetEnvCache();
+
+    const formData = new FormData();
+    formData.append('file', await jpegFile());
+
+    const response = await POST(
+      authedRequest('http://localhost/api/blog/media', { method: 'POST', body: formData })
+    );
+
+    expect(response.status).toBe(500);
+    const body = await response.json();
+    expect(body.error.code).toBe('STORAGE_PROVIDER_NOT_REGISTERED');
+    expect(body.error.message).toContain('never-registered');
   });
 });
 

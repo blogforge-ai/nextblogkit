@@ -1,6 +1,6 @@
 # Storage
 
-Uploaded images have to live somewhere. Next BlogPanel puts them in the MongoDB you already configured, and lets you move them to Cloudflare R2 when that stops being the right answer.
+Uploaded images have to live somewhere. Next BlogPanel puts them in the MongoDB you already configured, lets you move them to Cloudflare R2 when that stops being the right answer, and lets you [plug in any other backend](#custom-storage-providers) when neither is.
 
 ## MongoDB GridFS — the default
 
@@ -54,15 +54,20 @@ Objects are stored under `media/YYYY/MM/<uuid>-<filename>` and served from `BLOG
 `BLOGPANEL_STORAGE` overrides the automatic choice:
 
 ```env
-BLOGPANEL_STORAGE=gridfs   # stay on MongoDB even with R2 configured
-BLOGPANEL_STORAGE=r2       # use R2; fails loudly if it is not fully configured
+BLOGPANEL_STORAGE=gridfs      # stay on MongoDB even with R2 configured
+BLOGPANEL_STORAGE=r2          # use R2; fails loudly if it is not fully configured
+BLOGPANEL_STORAGE=my-backend  # a provider you registered under that name
 ```
 
 Useful for keeping a staging deployment off the production bucket, or for testing a migration before committing to it.
 
+The value is any resolvable provider name, not a fixed list of two — that is how a [custom provider](#custom-storage-providers) is selected. A name that does not resolve throws `StorageProviderNotRegisteredError` naming every provider that *does*, rather than quietly reverting to the automatic choice. A blank value (`BLOGPANEL_STORAGE=`) reads as unset.
+
 ## Switching backends later
 
 Changing the backend affects new uploads only. Existing files stay where they are, and stay reachable — each media document records the `provider` it was written under, and deletes are dispatched to that provider rather than to whatever is configured today. A GridFS-era image is still deleted from GridFS after you move to R2.
+
+The same holds for custom providers, with one obligation attached: a provider named on existing documents must stay registered even after you stop uploading through it, or those deletes fail (loudly, and without losing the row — see [When a name cannot be resolved](#when-a-name-cannot-be-resolved)).
 
 Moving the old files across is a separate job that the package does not do for you.
 
@@ -78,7 +83,7 @@ Moving the old files across is a separate job that the package does not do for y
 | ImageKit | 20GB bandwidth/mo | Account | Transforms included; another vendor |
 | UploadThing | 2GB | Account | Simplest API of the third parties |
 
-Only the first two are implemented. The rest are listed because "which of these should I use?" is a fair question, and the answer for most blogs is that the default is fine until it isn't, and then it's R2.
+Only the first two ship with the package. Every one of the rest can be plugged in yourself — see [Custom storage providers](#custom-storage-providers) — but you write and maintain that class; nothing below R2 in this table is code we ship, test, or support. For most blogs the default is fine until it isn't, and then it's R2.
 
 ## The two size limits
 
@@ -146,7 +151,7 @@ A *successful* upload does, though — permanently. Each derivative gets its own
 | `deleted` | The database record is gone. Always `true` on a 200. |
 | `storageDeleted` | Whether the stored file was also removed. |
 | `storageKey` | The key that was targeted. |
-| `provider` | `gridfs` or `r2` — the provider that was actually asked. |
+| `provider` | Name of the provider that was actually asked — `gridfs`, `r2`, or a custom one. |
 | `warning` | Present only when `storageDeleted` is `false`. |
 
 **`storageDeleted: false` means the file is stranded.** The row is gone, so the item will never appear in the media library again and nothing in the UI can reach it — but the bytes are still in storage, still counting against your quota. The response stays HTTP 200 because the database half genuinely succeeded, and carries a `warning` string plus the `storageKey` so you can clean it up by hand. The server logs the provider, the key and the underlying error at the same time.
@@ -155,26 +160,182 @@ Only the original is deleted. The responsive derivatives and the thumbnail are n
 
 ## The provider interface
 
-Both backends implement one interface, defined in `src/lib/storage.ts`:
+Every backend — the two built in, and any you add — implements one interface:
 
 ```typescript
 interface StorageProvider {
-  readonly name: 'gridfs' | 'r2';
+  readonly name: string;
   upload(file: Buffer, filename: string, contentType: string): Promise<MediaUploadResult>;
   delete(key: string): Promise<void>;
   list(prefix?: string): Promise<StorageObject[]>;
 }
 
 interface MediaUploadResult {
+  key: string;          // opaque storage key; `delete(key)` must accept it back
+  url: string;          // what the browser loads; persisted permanently
+  size: number;         // bytes actually stored
+  contentType: string;  // MIME type actually stored
+}
+
+interface StorageObject {
   key: string;
-  url: string;
   size: number;
-  contentType: string;
+  lastModified: Date;
 }
 ```
 
-`name` is what makes provider-aware deletes possible. Both providers generate identically-shaped keys, so asking the wrong one to delete a key does not error — it finds nothing and returns cleanly, silently orphaning the object. Recording `name` on every media document is what stops that from happening after a backend switch.
+All three types are exported from both `next-blogpanel` and `next-blogpanel/lib`.
 
-**In 1.0 you cannot register a third provider.** The backend is chosen from environment variables, `Media.provider` is a `'gridfs' | 'r2'` enum, and the `StorageProvider` interface itself is not re-exported from `next-blogpanel` or `next-blogpanel/lib`. The interface is documented here because it is the contract the two built-in providers satisfy and the shape a future extension point would take — not because you can plug into it today.
+`name` is what makes provider-aware deletes possible. Providers generate identically-shaped keys — both built-ins use the shared `generateKey()`, and custom ones are encouraged to — so asking the wrong one to delete a key does not error. It finds nothing and returns cleanly, silently orphaning the object. Recording `name` on every media document is what stops that from happening after a backend switch.
 
-Both concrete providers *are* exported from both entry points, along with `getStorageProvider()` (which resolves the one your environment selects) and the `MediaUploadResult` and `StorageObject` types, so you can drive the built-in backends directly. Note that `R2StorageProvider` builds its own endpoint from `BLOGPANEL_R2_ACCOUNT_ID` as `https://<account>.r2.cloudflarestorage.com`, so it is a Cloudflare R2 client rather than a general S3 one. If you need a different backend today, the practical route is to put a proxy in front of the upload route rather than to swap the provider.
+`R2StorageProvider` builds its endpoint from `BLOGPANEL_R2_ACCOUNT_ID` as `https://<account>.r2.cloudflarestorage.com`, so it is a Cloudflare R2 client rather than a general S3 one. For plain S3 or an S3-compatible host, write a provider (below) rather than trying to bend the R2 one.
+
+## Custom storage providers
+
+Implement the interface, register the instance before any request is served, and point `BLOGPANEL_STORAGE` at its name. That is the whole extension point — Vercel Blob, Supabase Storage, Backblaze B2, ImageKit, UploadThing, S3, or an internal service all fit it.
+
+### 1. Write the provider
+
+A complete, working example — a real S3 provider, the case `R2StorageProvider` deliberately does not cover. Install the SDK in your own project first (`npm install @aws-sdk/client-s3`); this package depends on it internally, but do not rely on that hoisting into your `node_modules`:
+
+```typescript
+// lib/s3-storage-provider.ts
+import {
+  S3Client,
+  PutObjectCommand,
+  DeleteObjectCommand,
+  ListObjectsV2Command,
+} from '@aws-sdk/client-s3';
+import {
+  generateKey,
+  type StorageProvider,
+  type MediaUploadResult,
+  type StorageObject,
+} from 'next-blogpanel';
+
+export class S3StorageProvider implements StorageProvider {
+  // Written to `provider` on every media document and read back to route the
+  // delete. Never change it once objects exist under it.
+  readonly name = 's3';
+
+  private client = new S3Client({
+    region: process.env.AWS_REGION!,
+    credentials: {
+      accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
+      secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
+    },
+  });
+
+  private bucket = process.env.S3_BUCKET!;
+  private publicUrl = process.env.S3_PUBLIC_URL!; // e.g. https://cdn.example.com
+
+  async upload(
+    file: Buffer,
+    filename: string,
+    contentType: string
+  ): Promise<MediaUploadResult> {
+    // Reuse the package's key generator: media/YYYY/MM/<uuid>-<safe-name>.
+    // You may generate your own, but read "What your provider must
+    // guarantee" below before you do.
+    const key = generateKey(filename);
+
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: file,
+        ContentType: contentType,
+      })
+    );
+
+    return {
+      key,
+      url: `${this.publicUrl}/${key}`,
+      size: file.length,
+      contentType,
+    };
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.client.send(
+      new DeleteObjectCommand({ Bucket: this.bucket, Key: key })
+    );
+  }
+
+  async list(prefix = 'media/'): Promise<StorageObject[]> {
+    const response = await this.client.send(
+      new ListObjectsV2Command({ Bucket: this.bucket, Prefix: prefix })
+    );
+
+    return (response.Contents || []).map((obj) => ({
+      key: obj.Key || '',
+      size: obj.Size || 0,
+      lastModified: obj.LastModified || new Date(),
+    }));
+  }
+}
+```
+
+### 2. Register it
+
+Registration has to happen before any request is served. `app/next-blogpanel.setup.ts` — the module `next-blogpanel init` generates, which every scaffolded route already imports — is the right home, and it ships with a commented-out block for exactly this:
+
+```typescript
+// app/next-blogpanel.setup.ts
+import { setConfig, registerStorageProvider } from 'next-blogpanel';
+import config from '../next-blogpanel.config';
+import { S3StorageProvider } from '../lib/s3-storage-provider';
+
+setConfig(config);
+registerStorageProvider(new S3StorageProvider());
+```
+
+If you wrote your own route handlers instead of using the scaffold, import that setup module at the top of each of them. Next.js instantiates server modules per route entry, so no single route can register on behalf of the others — the import has to be in all of them. (Registration itself is stored process-wide on a `globalThis` slot, the same mechanism `setConfig()` uses, so one call reaching *any* entry point covers the whole process. The repeated import is what guarantees at least one call has run, whichever route a request hits first.)
+
+Calling `registerStorageProvider()` more than once with the same name is expected and harmless: each bundled copy of the setup module constructs its own instance, and the last one wins. Registering over `gridfs` or `r2` is refused — those names are already recorded on existing media documents, and redirecting their deletes to a different backend is exactly the silent stranding this whole mechanism exists to prevent.
+
+### 3. Select it
+
+```env
+BLOGPANEL_STORAGE=s3
+```
+
+Registering a provider makes it *resolvable*; `BLOGPANEL_STORAGE` makes it *active*. Skip this variable and the normal GridFS/R2 auto-selection still decides where new uploads go, however many providers you registered.
+
+The *registration* has to outlive the last upload, though — it is needed for as long as any object exists under that name, not just while you are writing new ones. Every media document written under `s3` records that name, and deleting one resolves it again. You can safely stop selecting the provider (move `BLOGPANEL_STORAGE` back to `gridfs`, or drop it) while leaving it registered; that is a normal backend switch. Removing the registration itself while such documents exist makes their deletes fail loudly (see below) instead of quietly deleting nothing.
+
+### What your provider must guarantee
+
+**Keys round-trip.** Whatever `upload()` returns as `key` is stored verbatim in `Media.storageKey` and handed straight back to `delete(key)` and to `list()` results. It must be the complete identifier your backend needs — not a fragment that only means something alongside state your provider holds in memory.
+
+**Keys are unique.** `nbk_media.storageKey` carries a unique index, so a collision fails the database write and rolls the upload back. `generateKey()` gives you `media/YYYY/MM/<uuid>-<sanitised-filename>`; if you generate your own, keep a UUID or equivalent in it. Nothing prevents a custom key shape — but the `media/` prefix is what `list()` defaults to and what the health check probes, so staying with it is the path of least surprise.
+
+**`delete()` of a key that is not there resolves, and does not throw.** Upload rollback calls it on best-effort cleanup paths, and a retried delete will hit an already-deleted key. Both built-ins behave this way. Throwing turns an idempotent retry into a 200-with-`storageDeleted: false`.
+
+**`url` is what the browser will load, and it is permanent.** It goes into the media document *and* into the body of every post that embeds the image. Changing your public URL later does not rewrite them. Two shapes are accepted:
+
+- **Absolute** — `https://cdn.example.com/media/…`. Correct for any off-origin backend, and what the example above returns. `absoluteUrl()` in `src/lib/url.ts` passes these through untouched, so Open Graph tags, JSON-LD and RSS enclosures work with no `BLOGPANEL_SITE_URL` involvement.
+- **Root-relative** — `/api/blog/media/file/…`, a single leading slash. This is what GridFS returns, because it serves bytes from your own origin. `absoluteUrl()` prefixes these with `BLOGPANEL_SITE_URL` where an absolute URL is required. Only return this shape if your app genuinely serves the bytes at that path.
+
+It does not have to be absolute — but `//cdn.example.com/…` (protocol-relative) and `data:` URIs are not accepted: `MediaSchema` requires `http(s)://…` or a single-leading-slash path.
+
+**`size` and `contentType` describe what was stored, not what was handed in.** Images arrive already re-encoded to WebP, so echoing the incoming `contentType` is normally right; if your backend transforms further, report the result.
+
+**`upload()` is fully awaited before it resolves.** Serverless runtimes can freeze the process the moment a response is returned, so anything still in flight is silently dropped.
+
+**The instance is shared.** One registered object serves every concurrent request in the process. Hold clients and config on it; do not hold per-request state.
+
+**`name` is stable and unique.** It is a permanent identifier in your database, not a label. Renaming it strands every object recorded under the old name.
+
+### When a name cannot be resolved
+
+`getStorageProviderByName()` throws `StorageProviderNotRegisteredError` — it never falls back to the configured default, because a default asked to delete a key it does not hold finds nothing and reports success, stranding the object with nothing logged. The error names the unresolvable provider and every provider that is resolvable in that process.
+
+Two places surface it:
+
+- **`POST ${apiPath}/media`** returns `500 STORAGE_PROVIDER_NOT_REGISTERED` with the full message. Nothing was written.
+- **`DELETE ${apiPath}/media`** resolves the provider *before* it removes the database row, so this failure is recoverable: you get `500 STORAGE_PROVIDER_NOT_REGISTERED`, the row is still there, and retrying after you register the provider deletes the object properly.
+
+The usual causes are a typo in `BLOGPANEL_STORAGE`, a provider dropped from the setup module while documents still name it, or a renamed provider.
+
+Note that `next-blogpanel health` runs as its own process and never loads your app's setup module, so it reports a custom provider as unresolvable. That is expected, and the command says so.

@@ -121,6 +121,7 @@ Upload error codes:
 | `FILE_TOO_LARGE` | 413 | Over `editor.maxUploadSize` (10MB), or an SVG over `editor.maxImageSize` (2MB) |
 | `IMAGE_TOO_LARGE` | 422 | Compression could not reach `editor.maxImageSize` |
 | `CONFIG_NOT_INSTALLED` | 500 | No config installed in this server runtime — see [configuration.md](configuration.md#getting-the-config-to-the-server) |
+| `STORAGE_PROVIDER_NOT_REGISTERED` | 500 | `BLOGPANEL_STORAGE` names a provider this runtime never registered — see [storage.md](storage.md#when-a-name-cannot-be-resolved) |
 
 See [storage.md](storage.md) for what happens between accepting a file and storing it.
 
@@ -138,7 +139,11 @@ See [storage.md](storage.md) for what happens between accepting a file and stori
 }
 ```
 
+`provider` is the name of the backend that was actually asked — `gridfs`, `r2`, or a [custom one](storage.md#custom-storage-providers).
+
 `storageDeleted: false` means the database row was removed but the file could not be — it is still in storage, unreachable through any UI, and still counted against your quota. A `warning` field is added in that case. The status stays 200 because the database half succeeded. Details in [storage.md](storage.md).
+
+`DELETE` resolves the recorded provider before it removes the row, so a provider named on the document but not registered in this runtime returns `500 STORAGE_PROVIDER_NOT_REGISTERED` with the row left intact — recoverable by registering the provider and retrying.
 
 ## Categories
 
@@ -187,8 +192,10 @@ import { createCategory, updateCategory, deleteCategory, listCategories, getCate
 import { createMedia, deleteMedia, listMedia, getSettings, updateSettings } from 'next-blogpanel';
 import { generateSlug, ensureUniqueSlug, searchPosts } from 'next-blogpanel';
 import { processImage, ImageTooLargeError, absoluteUrl, isAbsoluteUrl } from 'next-blogpanel';
-import { getStorageProvider, GridFSStorageProvider, R2StorageProvider } from 'next-blogpanel';
-import type { MediaUploadResult, StorageObject, ProcessedImage, BlogPanelUserConfig } from 'next-blogpanel';
+import { getStorageProvider, getStorageProviderByName, GridFSStorageProvider, R2StorageProvider } from 'next-blogpanel';
+import { registerStorageProvider, unregisterStorageProvider, listStorageProviderNames, isStorageProviderRegistered } from 'next-blogpanel';
+import { StorageProviderNotRegisteredError, BUILT_IN_PROVIDER_NAMES, generateKey } from 'next-blogpanel';
+import type { StorageProvider, MediaUploadResult, StorageObject, ProcessedImage, BlogPanelUserConfig } from 'next-blogpanel';
 import { calculateReadingTime, countWords, extractTextFromHTML, extractTextFromBlocks } from 'next-blogpanel';
 import { generateMetaTags, generateStructuredData, generateFAQStructuredData, generateBreadcrumbs } from 'next-blogpanel';
 import { calculateSEOScore, generateSitemap, generateRSSFeed } from 'next-blogpanel';
@@ -197,7 +204,8 @@ import type { BlogPost, Category, Media, BlogPanelConfig, ApiResponse, SEOScore 
 
 // Server-side subset, for use inside route files and server components
 import { getConfig, setConfig, isR2Configured, getDb, listPosts, getPostBySlug, getPostById } from 'next-blogpanel/lib';
-import { getStorageProvider, GridFSStorageProvider, R2StorageProvider, processImage } from 'next-blogpanel/lib';
+import { getStorageProvider, getStorageProviderByName, registerStorageProvider, processImage } from 'next-blogpanel/lib';
+import type { StorageProvider } from 'next-blogpanel/lib';
 import { listCategories, getCategoryBySlug, generateMetaTags, calculateSEOScore } from 'next-blogpanel/lib';
 
 // Blog components (client)

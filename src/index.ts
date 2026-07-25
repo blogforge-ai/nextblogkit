@@ -35,13 +35,28 @@ export {
 } from './lib/db';
 
 // Storage
-// Both concrete providers are exported, not just R2: GridFS is the default
-// backend, so exporting only R2 left the one provider most installs actually
-// use unconstructible from outside the package. `StorageProvider` itself is
-// still deliberately unexported — registering a third backend needs
-// `Media.provider` widened beyond 'gridfs' | 'r2' and is tracked separately.
-export { R2StorageProvider, GridFSStorageProvider, getStorageProvider } from './lib/storage';
-export type { MediaUploadResult, StorageObject } from './lib/storage';
+//
+// The full extension point, not just the built-ins: implement
+// `StorageProvider`, hand the instance to `registerStorageProvider()` before
+// any request is served, and the name it reports is recorded on every upload
+// and read back to route the delete. `getStorageProviderByName()` is exported
+// alongside because that resolution is the whole reason registration exists —
+// a name that is not resolvable throws `StorageProviderNotRegisteredError`
+// rather than silently deleting from, or writing to, the wrong backend.
+export {
+  R2StorageProvider,
+  GridFSStorageProvider,
+  getStorageProvider,
+  getStorageProviderByName,
+  registerStorageProvider,
+  unregisterStorageProvider,
+  listStorageProviderNames,
+  isStorageProviderRegistered,
+  StorageProviderNotRegisteredError,
+  BUILT_IN_PROVIDER_NAMES,
+  generateKey,
+} from './lib/storage';
+export type { StorageProvider, MediaUploadResult, StorageObject } from './lib/storage';
 
 // Utilities
 export { generateSlug, ensureUniqueSlug } from './lib/slug';

@@ -310,6 +310,21 @@ export async function createMedia(data: Omit<Media, '_id'>): Promise<Media> {
   return { _id: result.insertedId, ...data } as unknown as Media;
 }
 
+/**
+ * Reads a media document without deleting it.
+ *
+ * Exists so `DELETE /media` can resolve `provider` to a real backend *before*
+ * it removes the row: if the name is unresolvable, the request can fail with
+ * the row still intact and be retried once the provider is registered. Doing
+ * that check after the delete would leave a stranded object and no record of
+ * it — the exact failure `Media.provider` exists to prevent.
+ */
+export async function getMediaById(id: string): Promise<Media | null> {
+  const col = await getCollection('nbk_media');
+  const media = await col.findOne({ _id: new ObjectId(id) });
+  return (media as unknown as Media) || null;
+}
+
 export async function deleteMedia(id: string): Promise<Media | null> {
   const col = await getCollection('nbk_media');
   const media = await col.findOne({ _id: new ObjectId(id) });

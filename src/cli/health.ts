@@ -26,10 +26,26 @@ export async function health() {
     const { getStorageProvider } = await import('../lib/storage');
     const storage = getStorageProvider();
     await storage.list('media/');
-    const label = storage.name === 'r2' ? 'Cloudflare R2' : 'GridFS';
-    console.log(`  ✓ Storage (${label}): Connected`);
+    // Custom providers report their own name — there is no friendly label to
+    // look up for a backend this package has never heard of, and printing
+    // "GridFS" for one would be worse than printing nothing.
+    const labels: Record<string, string> = { r2: 'Cloudflare R2', gridfs: 'GridFS' };
+    console.log(`  ✓ Storage (${labels[storage.name] || storage.name}): Connected`);
   } catch (err: any) {
     console.log(`  ✗ Storage: ${err.message}`);
+    // A custom backend is registered by application code that only the Next.js
+    // server loads. This CLI is a separate process and never imports the app's
+    // setup module, so an unregistered-provider error here says nothing about
+    // whether the running server can resolve it. Call that out rather than let
+    // it read as a real outage.
+    if (err?.name === 'StorageProviderNotRegisteredError') {
+      console.log(
+        `    Note: this CLI does not load your app's next-blogpanel.setup module, so a custom`
+      );
+      console.log(
+        `    provider registered there is expected to be unresolvable here. Check the server instead.`
+      );
+    }
     allPassed = false;
   }
 

@@ -9,8 +9,20 @@ export {
   ConfigNotInstalledError,
 } from './config';
 export { getDb, getCollection, ensureIndexes, listPosts, getPostBySlug, getPostById, listCategories, getCategoryBySlug } from './db';
-export { R2StorageProvider, GridFSStorageProvider, getStorageProvider } from './storage';
-export type { MediaUploadResult, StorageObject } from './storage';
+export {
+  R2StorageProvider,
+  GridFSStorageProvider,
+  getStorageProvider,
+  getStorageProviderByName,
+  registerStorageProvider,
+  unregisterStorageProvider,
+  listStorageProviderNames,
+  isStorageProviderRegistered,
+  StorageProviderNotRegisteredError,
+  BUILT_IN_PROVIDER_NAMES,
+  generateKey,
+} from './storage';
+export type { StorageProvider, MediaUploadResult, StorageObject } from './storage';
 export { absoluteUrl, isAbsoluteUrl } from './url';
 export { generateSlug, ensureUniqueSlug } from './slug';
 export { calculateReadingTime, countWords, extractTextFromHTML, extractTextFromBlocks } from './reading-time';

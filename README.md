@@ -9,7 +9,7 @@ A drop-in blog engine for Next.js — admin panel, block editor, SEO, and media,
 - **Block editor** — TipTap with slash commands, image upload, Shiki code blocks, callouts, FAQ blocks, tables, task lists
 - **Admin panel** — dashboard, post list, block editor, media library, category manager, settings, scoped API tokens
 - **SEO** — meta tags, Open Graph, Twitter Cards, JSON-LD (`BlogPosting`, `BreadcrumbList`, `FAQPage`), sitemap, RSS, and a 17-check SEO scorer
-- **Images stored in your MongoDB by default; Cloudflare R2 optional** — GridFS needs no setup at all, R2 takes over when you supply its five environment variables
+- **Images stored in your MongoDB by default; Cloudflare R2 optional; anything else pluggable** — GridFS needs no setup at all, R2 takes over when you supply its five environment variables, and `StorageProvider` is public API for the rest
 - **MongoDB backend** — CRUD, slug generation, revision history, full-text search
 - **Components** — two page-level components with slot injection, plus eleven atomic ones for building your own layout
 - **Theming** — colours, fonts, radii and shadows are `--nbp-*` CSS variables, dark mode included
@@ -144,7 +144,9 @@ The two image limits are not the same knob and are not interchangeable. `maxUplo
 
 Uploaded images go into your MongoDB via GridFS by default. That needs no configuration, no extra account, and no extra bill. Budget for it honestly, though: one upload is stored as **up to seven objects** — the WebP original plus five responsive widths and a 200x200 thumbnail — so a photo whose original lands at 200KB occupies roughly 500-800KB in total. On the Atlas free tier that puts 512MB at **several hundred images**, not the couple of thousand the original alone would suggest. Deleting a media item reclaims only the original; the derivatives are not tracked and stay behind. See [docs/storage.md](docs/storage.md).
 
-Add the five `BLOGPANEL_R2_*` variables and Cloudflare R2 takes over automatically. Set `BLOGPANEL_STORAGE=gridfs` or `BLOGPANEL_STORAGE=r2` to force one regardless of what is configured.
+Add the five `BLOGPANEL_R2_*` variables and Cloudflare R2 takes over automatically. Set `BLOGPANEL_STORAGE` to force a specific backend regardless of what is configured.
+
+Neither one? Implement the exported `StorageProvider` interface, hand the instance to `registerStorageProvider()` in the generated setup module, and set `BLOGPANEL_STORAGE` to its name — Vercel Blob, Supabase Storage, Backblaze B2, ImageKit, UploadThing and plain S3 all fit it. The name is recorded on every media document and read back to route deletes to the right backend; a name that cannot be resolved fails loudly rather than deleting from the wrong one. Worked example in [docs/storage.md](docs/storage.md#custom-storage-providers).
 
 Every upload is re-encoded to WebP and stepped down through quality levels (85 → 75 → 65 → 55) and then width caps (2560 → 1920) until it fits under 2MB. A 5MB photo is stored, just smaller. Only files over the 10MB ingest ceiling are refused outright, along with SVGs over 2MB — sharp cannot meaningfully shrink those. Details, cost comparison and the provider interface: [docs/storage.md](docs/storage.md).
 
@@ -156,7 +158,7 @@ Every upload is re-encoded to WebP and stepped down through quality levels (85 �
 | [docs/components.md](docs/components.md) | Page-level and atomic components, props, slots, admin components, stylesheets |
 | [docs/api.md](docs/api.md) | REST endpoints, auth, request/response shapes, package exports, slash commands |
 | [docs/theming.md](docs/theming.md) | All CSS variables, colour presets, dark mode |
-| [docs/storage.md](docs/storage.md) | GridFS vs R2, free-tier comparison, the compression ladder, `StorageProvider` |
+| [docs/storage.md](docs/storage.md) | GridFS vs R2, free-tier comparison, the compression ladder, writing a custom `StorageProvider` |
 | [docs/migrating-from-nextblogkit.md](docs/migrating-from-nextblogkit.md) | Upgrading from `nextblogkit` 0.7.x |
 
 ## CLI
@@ -175,7 +177,7 @@ npx next-blogpanel health    # check MongoDB, R2 and environment variables
 | Framework | Next.js 14+ (App Router) |
 | Editor | TipTap 2.x |
 | Database | MongoDB (native driver) |
-| Storage | MongoDB GridFS, or Cloudflare R2 (S3-compatible) |
+| Storage | MongoDB GridFS, Cloudflare R2, or any backend you register |
 | Image processing | sharp |
 | Syntax highlighting | Shiki |
 | Validation | Zod |

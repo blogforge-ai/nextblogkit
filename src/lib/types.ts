@@ -90,7 +90,12 @@ export const MediaSchema = z.object({
   width: z.number().optional(),
   height: z.number().optional(),
   storageKey: z.string(),
-  provider: z.enum(['gridfs', 'r2']),
+  // Widened from z.enum(['gridfs','r2']) so a registered custom backend can
+  // record itself here. Purely additive: 'gridfs' and 'r2' still validate,
+  // and no stored document changes shape, so there is nothing to migrate.
+  // Non-empty is still enforced — an empty provider is unresolvable, and
+  // DELETE would have to fall back to the configured backend to act on it.
+  provider: z.string().min(1),
   url: mediaUrlSchema,
   alt: z.string().optional(),
   caption: z.string().optional(),
@@ -106,7 +111,14 @@ export interface Media {
   width?: number;
   height?: number;
   storageKey: string;
-  provider: 'gridfs' | 'r2';
+  /**
+   * Name of the backend that actually holds this object — `'gridfs'`, `'r2'`,
+   * or any name passed to `registerStorageProvider()`. Read back by DELETE to
+   * route the removal to the right backend rather than to whichever one is
+   * configured today. A `string`, not a union of the built-ins: a third-party
+   * backend that cannot be recorded here cannot have its objects deleted.
+   */
+  provider: string;
   url: string;
   alt?: string;
   caption?: string;

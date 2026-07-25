@@ -90,6 +90,14 @@ BLOGPANEL_API_KEY=your-secure-api-key-must-be-at-least-32-characters-long
 # BLOGPANEL_R2_BUCKET=blog-media
 # BLOGPANEL_R2_PUBLIC_URL=https://media.yourdomain.com
 
+# Force a specific storage backend, overriding the automatic choice above.
+# Accepts 'gridfs', 'r2', or the name of a provider you registered yourself
+# with registerStorageProvider() — see docs/storage.md, "Custom storage
+# providers". A name that cannot be resolved fails loudly and names the ones
+# that can, rather than quietly falling back. Leave commented out to let the
+# automatic choice apply.
+# BLOGPANEL_STORAGE=gridfs
+
 # Site info — REQUIRED before you deploy, even though the schema marks
 # them optional. The sitemap, RSS feed, and JSON-LD structured data all
 # build absolute URLs from BLOGPANEL_SITE_URL. Leaving the placeholder
@@ -142,6 +150,30 @@ import { setConfig } from 'next-blogpanel';
 import config from '${configImport}';
 
 setConfig(config);
+
+// ---- Custom storage backend (optional) ----
+//
+// GridFS is the default and needs nothing here. Cloudflare R2 is selected by
+// its five environment variables and needs nothing here either.
+//
+// To store uploads somewhere else — Vercel Blob, Supabase Storage, Backblaze
+// B2, ImageKit, UploadThing, S3, anything — implement the StorageProvider
+// interface and register the instance below, then set BLOGPANEL_STORAGE to
+// the same name your provider reports.
+//
+// This module is the right home for it: registration has to happen before any
+// request is served, and every scaffolded route imports this file, so
+// whichever route a request lands on first has already run it.
+//
+// The name matters more than it looks. It is written to \`provider\` on every
+// media document and read back to decide which backend to ask when that item
+// is deleted. Keep it stable, and never reuse it for a different backend —
+// see docs/storage.md, "Custom storage providers".
+//
+// import { registerStorageProvider } from 'next-blogpanel';
+// import { MyStorageProvider } from '../lib/my-storage-provider';
+//
+// registerStorageProvider(new MyStorageProvider());
 `,
   };
 

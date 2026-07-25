@@ -1,5 +1,11 @@
-import { createMedia, deleteMedia, listMedia } from '../lib/db';
-import { getStorageProvider, getStorageProviderByName, rollbackUploads } from '../lib/storage';
+import { createMedia, deleteMedia, getMediaById, listMedia } from '../lib/db';
+import {
+  getStorageProvider,
+  getStorageProviderByName,
+  rollbackUploads,
+  StorageProviderNotRegisteredError,
+} from '../lib/storage';
+import type { StorageProvider } from '../lib/storage';
 import { processImage, ImageTooLargeError } from '../lib/image';
 import { getConfig, ConfigNotInstalledError } from '../lib/config';
 import {
@@ -151,6 +157,14 @@ export async function POST(request: Request) {
       return jsonError('CONFIG_NOT_INSTALLED', error.message, 500);
     }
 
+    // Same treatment, same reasoning: BLOGPANEL_STORAGE naming a provider this
+    // runtime never registered is an installation mistake with an exact fix,
+    // and nothing was written, so say what to do rather than "Failed to upload
+    // media".
+    if (error instanceof StorageProviderNotRegisteredError) {
+      return jsonError('STORAGE_PROVIDER_NOT_REGISTERED', error.message, 500);
+    }
+
     return jsonError('INTERNAL_ERROR', 'Failed to upload media', 500);
   }
 }
@@ -164,18 +178,46 @@ export async function DELETE(request: Request) {
     const id = params.id;
     if (!id) return jsonError('MISSING_ID', 'Media ID is required');
 
-    const media = await deleteMedia(id);
-    if (!media) return jsonError('NOT_FOUND', 'Media not found', 404);
-
+    // Resolve the backend BEFORE the row is removed.
+    //
     // Delete from whichever backend actually holds it — not whichever backend
     // is currently configured. Those can diverge after a storage migration
     // (e.g. GridFS -> R2), and generateKey() produces identically-shaped keys
     // on every provider, so asking the wrong one to delete a key "succeeds"
     // by silently finding nothing. `provider` is absent only on documents
     // that predate the field and somehow escaped migration.
-    const storage = media.provider
-      ? getStorageProviderByName(media.provider)
-      : getStorageProvider();
+    //
+    // Resolution can now fail — `provider` is a free-form string naming a
+    // registered custom backend, and this process may not have registered it
+    // (a provider removed from the setup module, a rename, a typo). Doing the
+    // lookup first means that failure is fully recoverable: the row is still
+    // there, the request 500s with an actionable message, and retrying after
+    // registering the provider deletes the object properly. Resolving after
+    // the delete would destroy the only record of which backend held the
+    // object and what its key was.
+    const existing = await getMediaById(id);
+    if (!existing) return jsonError('NOT_FOUND', 'Media not found', 404);
+
+    let storage: StorageProvider;
+    try {
+      storage = existing.provider
+        ? getStorageProviderByName(existing.provider)
+        : getStorageProvider();
+    } catch (error) {
+      if (error instanceof StorageProviderNotRegisteredError) {
+        console.error(
+          `[blogpanel] DELETE /media refused: media ${id} records provider=` +
+            `'${error.providerName}', which is not registered in this runtime ` +
+            `(key=${existing.storageKey}). The database record was left intact.`,
+          error
+        );
+        return jsonError('STORAGE_PROVIDER_NOT_REGISTERED', error.message, 500);
+      }
+      throw error;
+    }
+
+    const media = await deleteMedia(id);
+    if (!media) return jsonError('NOT_FOUND', 'Media not found', 404);
 
     let storageDeleted = true;
     await storage.delete(media.storageKey).catch((err) => {

@@ -17,8 +17,23 @@ const envSchema = z.object({
   BLOGPANEL_R2_BUCKET: z.string().optional(),
   BLOGPANEL_R2_PUBLIC_URL: z.string().optional(),
 
-  // Optional — force a storage backend regardless of what is configured
-  BLOGPANEL_STORAGE: z.enum(['gridfs', 'r2']).optional(),
+  // Optional — force a storage backend regardless of what is configured.
+  //
+  // Not a z.enum(['gridfs','r2']) any more: a custom provider registered via
+  // registerStorageProvider() is selectable here by its own name, and an enum
+  // could not know those names — they are supplied by application code at
+  // runtime, long after this schema is evaluated.
+  //
+  // The enum did buy loud detection of a typo, and that is not given up, only
+  // moved: getStorageProviderByName() throws StorageProviderNotRegisteredError
+  // and names every resolvable provider. That is a strictly better failure
+  // than the enum's, which rejected the whole environment — taking down
+  // routes that never touch storage — and could only say "expected 'gridfs' |
+  // 'r2'". Left as a plain optional string rather than .min(1) so that an
+  // empty `BLOGPANEL_STORAGE=` line, which reads as "unset" in every .env
+  // file, does not fail config parsing process-wide; getStorageProvider()
+  // treats blank as absent.
+  BLOGPANEL_STORAGE: z.string().optional(),
 
   // Optional — Site info (defaults provided)
   BLOGPANEL_SITE_URL: z.string().optional().default(''),
