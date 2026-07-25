@@ -16,19 +16,20 @@ export async function health() {
     allPassed = false;
   }
 
-  // Check R2
+  // Check storage — whichever backend is actually active. GridFS (backed by
+  // the MongoDB connection checked above) is the zero-config default; R2 is
+  // only used once every BLOGPANEL_R2_* variable is set, or when
+  // BLOGPANEL_STORAGE forces it. getStorageProvider() encodes that same
+  // selection logic used at upload time, so this reports on the provider
+  // real uploads will actually go through, not a hardcoded assumption of R2.
   try {
-    const { isR2Configured } = await import('../lib/config');
-    if (!isR2Configured()) {
-      console.log('  ○ Cloudflare R2: Not configured (optional)');
-    } else {
-      const { R2StorageProvider } = await import('../lib/storage');
-      const storage = new R2StorageProvider();
-      await storage.list('blog/');
-      console.log('  ✓ Cloudflare R2: Connected');
-    }
+    const { getStorageProvider } = await import('../lib/storage');
+    const storage = getStorageProvider();
+    await storage.list('media/');
+    const label = storage.name === 'r2' ? 'Cloudflare R2' : 'GridFS';
+    console.log(`  ✓ Storage (${label}): Connected`);
   } catch (err: any) {
-    console.log(`  ✗ Cloudflare R2: ${err.message}`);
+    console.log(`  ✗ Storage: ${err.message}`);
     allPassed = false;
   }
 

@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { getTemplates, toDir, toUrl } from './templates';
+import { getTemplates, getEnvExample, toDir, toUrl } from './templates';
 
 interface InitOptions {
   blogPath: string;
@@ -132,29 +132,7 @@ export default defineConfig({
   // Create .env.local.example
   const envExamplePath = path.join(cwd, '.env.local.example');
   if (!fs.existsSync(envExamplePath)) {
-    fs.writeFileSync(
-      envExamplePath,
-      `# Next BlogPanel Configuration
-# Copy this to .env.local and fill in your values
-
-# MongoDB Connection
-BLOGPANEL_MONGODB_URI=mongodb+srv://user:pass@cluster.mongodb.net/mydb
-
-# Cloudflare R2 Storage
-BLOGPANEL_R2_ACCOUNT_ID=your-account-id
-BLOGPANEL_R2_ACCESS_KEY=your-access-key
-BLOGPANEL_R2_SECRET_KEY=your-secret-key
-BLOGPANEL_R2_BUCKET=blog-media
-BLOGPANEL_R2_PUBLIC_URL=https://media.yourdomain.com
-
-# Authentication
-BLOGPANEL_API_KEY=your-secure-api-key-must-be-at-least-32-characters-long
-
-# Site Info
-BLOGPANEL_SITE_URL=https://yourdomain.com
-BLOGPANEL_SITE_NAME="Your Site Name"
-`
-    );
+    fs.writeFileSync(envExamplePath, getEnvExample());
     console.log('  ✓ .env.local.example');
   }
 

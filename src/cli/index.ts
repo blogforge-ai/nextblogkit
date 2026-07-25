@@ -5,6 +5,12 @@ import { init } from './init';
 import { seed } from './seed';
 import { health } from './health';
 import { migrateCommand } from './migrate';
+// Read at build time from the single source of truth (package.json) so the
+// reported --version can never drift from what actually gets published.
+// resolveJsonModule inlines this import as a plain object literal, so no
+// filesystem access is needed at runtime — it works the same from the
+// bundled dist/cli/index.cjs as it would from source.
+import packageJson from '../../package.json';
 
 // Load .env files (same priority as Next.js: .env.local > .env)
 function loadEnvFile(filePath: string) {
@@ -37,7 +43,7 @@ const program = new Command();
 program
   .name('next-blogpanel')
   .description('Next BlogPanel — Blog engine for Next.js')
-  .version('0.1.0');
+  .version(packageJson.version);
 
 program
   .command('init')

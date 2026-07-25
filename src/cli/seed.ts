@@ -60,7 +60,7 @@ export async function seed() {
             content: [
               { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Block editor with slash commands' }] }] },
               { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Full SEO optimization out of the box' }] }] },
-              { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Media library with R2 storage' }] }] },
+              { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Media library with built-in image storage' }] }] },
               { type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Dynamic sitemap and RSS feed' }] }] },
             ],
           },
@@ -72,7 +72,7 @@ export async function seed() {
             ],
           },
         ] as any,
-        contentHTML: '<h2>Getting Started</h2><p>Congratulations! Your Next BlogPanel blog is up and running.</p><h2>Features</h2><ul><li>Block editor with slash commands</li><li>Full SEO optimization out of the box</li><li>Media library with R2 storage</li><li>Dynamic sitemap and RSS feed</li></ul>',
+        contentHTML: '<h2>Getting Started</h2><p>Congratulations! Your Next BlogPanel blog is up and running.</p><h2>Features</h2><ul><li>Block editor with slash commands</li><li>Full SEO optimization out of the box</li><li>Media library with built-in image storage</li><li>Dynamic sitemap and RSS feed</li></ul>',
         status: 'published',
         categories: ['technology'],
         tags: ['nextjs', 'blog', 'getting-started'],

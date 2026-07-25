@@ -152,12 +152,11 @@ export function PostEditor({ postId }: PostEditorProps) {
       const res = await api.post('/media', formData);
       return { url: res.data.url, alt: res.data.alt || file.name };
     } catch (err: any) {
-      const msg = err.message || 'Upload failed';
-      if (msg.includes('R2') || msg.includes('STORAGE_NOT_CONFIGURED')) {
-        setError('Image upload requires Cloudflare R2 configuration. Set R2 environment variables or use an external image URL instead.');
-      } else {
-        setError(msg);
-      }
+      // Storage is no longer gated behind R2 configuration (GridFS is the
+      // zero-config default), so upload failures are now the media API's
+      // own error messages — e.g. FILE_TOO_LARGE / IMAGE_TOO_LARGE from
+      // src/api/media.ts, which are already specific enough to show as-is.
+      setError(err.message || 'Upload failed');
       throw err;
     }
   };

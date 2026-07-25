@@ -57,7 +57,7 @@ export function BlogEditor({
 
   const defaultUpload = useCallback(async (file: File) => {
     if (!uploadImage) {
-      console.warn('[Next BlogPanel] No uploadImage handler provided. Using blob URL — image will not persist across page reloads. Configure Cloudflare R2 for persistent image storage.');
+      console.warn('[Next BlogPanel] No uploadImage handler provided. Using blob URL — image will not persist across page reloads. Pass an uploadImage handler (e.g. one that POSTs to your /media API route) to persist images via GridFS or Cloudflare R2.');
       return { url: URL.createObjectURL(file), alt: file.name };
     }
     return uploadImage(file);

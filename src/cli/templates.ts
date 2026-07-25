@@ -19,6 +19,50 @@ export function toUrl(urlPath: string): string {
   return '/' + toDir(urlPath);
 }
 
+/**
+ * Content for the generated `.env.local.example`.
+ *
+ * Only the two genuinely required variables (BLOGPANEL_MONGODB_URI,
+ * BLOGPANEL_API_KEY) are uncommented. Everything else in `envSchema`
+ * (src/lib/config.ts) is optional — writing an optional variable
+ * uncommented with a placeholder value is indistinguishable, to the app,
+ * from a real user-supplied value. `isR2Configured()` only checks that
+ * the five BLOGPANEL_R2_* values are non-empty, so shipping them
+ * uncommented (as this file used to) made a fresh, untouched copy select
+ * the Cloudflare R2 storage backend with fake credentials instead of the
+ * zero-config GridFS default — breaking every image upload out of the box.
+ * Keep the R2 block, and any other optional block, commented out.
+ */
+export function getEnvExample(): string {
+  return `# Next BlogPanel Configuration
+# Copy this to .env.local and fill in your values
+
+# MongoDB Connection (required)
+BLOGPANEL_MONGODB_URI=mongodb+srv://user:pass@cluster.mongodb.net/mydb
+
+# Authentication (required — must be at least 32 characters)
+BLOGPANEL_API_KEY=your-secure-api-key-must-be-at-least-32-characters-long
+
+# Image storage
+# GridFS (stored inside your MongoDB database) is the DEFAULT and needs no
+# setup — leave the block below commented out to use it. Uncomment ALL FIVE
+# lines to switch the storage backend to Cloudflare R2 instead. They are
+# only read as a set: isR2Configured() requires every one of them to be
+# present, so partially filling them in has no effect and GridFS keeps
+# being used.
+# BLOGPANEL_R2_ACCOUNT_ID=your-account-id
+# BLOGPANEL_R2_ACCESS_KEY=your-access-key
+# BLOGPANEL_R2_SECRET_KEY=your-secret-key
+# BLOGPANEL_R2_BUCKET=blog-media
+# BLOGPANEL_R2_PUBLIC_URL=https://media.yourdomain.com
+
+# Site info (optional — used in metadata, canonical URLs, and RSS/sitemap
+# output; defaults to an empty site URL and "Blog" as the name)
+# BLOGPANEL_SITE_URL=https://yourdomain.com
+# BLOGPANEL_SITE_NAME="Your Site Name"
+`;
+}
+
 export function getTemplates(options: TemplateOptions): Template[] {
   const blogDir = toDir(options.blogPath);
   const adminDir = toDir(options.adminPath);
