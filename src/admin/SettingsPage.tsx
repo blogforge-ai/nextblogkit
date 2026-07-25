@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { useAdminApi } from './hooks';
+import { useAdminApi, getApiBase } from './hooks';
 
 interface TokenItem {
   _id: string;
@@ -260,7 +260,7 @@ function ApiReferenceSection() {
   }
 }`;
 
-  const sampleCurl = `curl -X POST https://yoursite.com/api/blog/posts \\
+  const sampleCurl = `curl -X POST https://yoursite.com${getApiBase()}/posts \\
   -H "Authorization: Bearer nbk_your-token-here" \\
   -H "Content-Type: application/json" \\
   -d '{ "title": "My Post", "content": [{"type":"paragraph","content":[{"type":"text","text":"Hello!"}]}], "contentHTML": "<p>Hello!</p>", "status": "published" }'`;
@@ -286,7 +286,9 @@ function ApiReferenceSection() {
 
       {open && (
         <div style={{ marginTop: '1rem' }}>
-          <h3 style={{ fontSize: '0.938rem', fontWeight: 600, marginBottom: '0.75rem' }}>Create Post — POST /api/blog/posts</h3>
+          <h3 style={{ fontSize: '0.938rem', fontWeight: 600, marginBottom: '0.75rem' }}>
+            Create Post — POST {getApiBase()}/posts
+          </h3>
 
           <div style={{ marginBottom: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>

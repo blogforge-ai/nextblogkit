@@ -4,6 +4,7 @@ import { useCallback } from 'react';
 
 let _apiBase = '/api/blog';
 let _basePath = '/blog';
+let _adminPath = '/admin/blog';
 
 export function setApiBase(path: string) {
   _apiBase = path;
@@ -13,8 +14,16 @@ export function setBasePath(path: string) {
   _basePath = path;
 }
 
+export function setAdminPath(path: string) {
+  _adminPath = path;
+}
+
 export function getBasePath(): string {
   return _basePath;
+}
+
+export function getAdminPath(): string {
+  return _adminPath;
 }
 
 function getApiKey(): string {
@@ -22,7 +31,7 @@ function getApiKey(): string {
   return sessionStorage.getItem('blogpanel_api_key') || '';
 }
 
-function getApiBase(): string {
+export function getApiBase(): string {
   return _apiBase;
 }
 

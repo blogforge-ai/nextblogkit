@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { useAdminApi } from './hooks';
+import { useAdminApi, getAdminPath } from './hooks';
 
 interface DashboardStats {
   totalPosts: number;
@@ -13,6 +13,7 @@ interface DashboardStats {
 
 export function Dashboard() {
   const api = useAdminApi();
+  const adminPath = getAdminPath();
   const [stats, setStats] = useState<DashboardStats>({
     totalPosts: 0,
     publishedPosts: 0,
@@ -96,7 +97,7 @@ export function Dashboard() {
             <ul className="nbp-post-list-simple">
               {recentDrafts.map((post: any) => (
                 <li key={post._id}>
-                  <a href={`/admin/blog/${post._id}/edit`} className="nbp-post-link">
+                  <a href={`${adminPath}/${post._id}/edit`} className="nbp-post-link">
                     <span className="nbp-post-link-title">{post.title}</span>
                     <span className="nbp-post-link-date">
                       {new Date(post.updatedAt).toLocaleDateString()}
@@ -117,7 +118,7 @@ export function Dashboard() {
             <ul className="nbp-post-list-simple">
               {recentPublished.map((post: any) => (
                 <li key={post._id}>
-                  <a href={`/admin/blog/${post._id}/edit`} className="nbp-post-link">
+                  <a href={`${adminPath}/${post._id}/edit`} className="nbp-post-link">
                     <span className="nbp-post-link-title">{post.title}</span>
                     <span className="nbp-post-link-date">
                       {new Date(post.publishedAt || post.createdAt).toLocaleDateString()}
@@ -132,10 +133,10 @@ export function Dashboard() {
 
       {/* Quick Actions */}
       <div className="nbp-quick-actions">
-        <a href="/admin/blog/new" className="nbp-btn nbp-btn-primary">
+        <a href={`${adminPath}/new`} className="nbp-btn nbp-btn-primary">
           New Post
         </a>
-        <a href="/admin/blog/media" className="nbp-btn nbp-btn-secondary">
+        <a href={`${adminPath}/media`} className="nbp-btn nbp-btn-secondary">
           Media Library
         </a>
       </div>

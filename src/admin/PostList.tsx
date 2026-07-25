@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { useAdminApi, getBasePath } from './hooks';
+import { useAdminApi, getBasePath, getAdminPath } from './hooks';
 
 interface Post {
   _id: string;
@@ -17,6 +17,7 @@ interface Post {
 
 export function PostList() {
   const api = useAdminApi();
+  const adminPath = getAdminPath();
   const [posts, setPosts] = useState<Post[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -94,7 +95,7 @@ export function PostList() {
     <div className="nbp-post-list">
       <div className="nbp-page-header">
         <h1 className="nbp-page-title">Posts</h1>
-        <a href="/admin/blog/new" className="nbp-btn nbp-btn-primary">
+        <a href={`${adminPath}/new`} className="nbp-btn nbp-btn-primary">
           New Post
         </a>
       </div>
@@ -148,7 +149,7 @@ export function PostList() {
       ) : posts.length === 0 ? (
         <div className="nbp-empty-state">
           <p>No posts found.</p>
-          <a href="/admin/blog/new" className="nbp-btn nbp-btn-primary">
+          <a href={`${adminPath}/new`} className="nbp-btn nbp-btn-primary">
             Create your first post
           </a>
         </div>
@@ -193,7 +194,7 @@ export function PostList() {
                   />
                 </td>
                 <td>
-                  <a href={`/admin/blog/${post._id}/edit`} className="nbp-post-title-link">
+                  <a href={`${adminPath}/${post._id}/edit`} className="nbp-post-title-link">
                     {post.title}
                   </a>
                   <div className="nbp-post-slug">/{post.slug}</div>
@@ -208,7 +209,7 @@ export function PostList() {
                 </td>
                 <td>
                   <div className="nbp-actions">
-                    <a href={`/admin/blog/${post._id}/edit`} className="nbp-btn nbp-btn-sm">
+                    <a href={`${adminPath}/${post._id}/edit`} className="nbp-btn nbp-btn-sm">
                       Edit
                     </a>
                     <a

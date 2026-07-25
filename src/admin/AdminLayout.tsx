@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, type ReactNode } from 'react';
-import { setApiBase, setBasePath } from './hooks';
+import { setApiBase, setBasePath, setAdminPath, getApiBase } from './hooks';
 
 interface AdminLayoutProps {
   children: ReactNode;
@@ -35,7 +35,10 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
     if (basePath) {
       setBasePath(basePath);
     }
-  }, [apiPath, basePath]);
+    if (adminPath) {
+      setAdminPath(adminPath);
+    }
+  }, [apiPath, basePath, adminPath]);
 
   const [initializing, setInitializing] = useState(true);
 
@@ -50,7 +53,7 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
       return;
     }
 
-    const base = apiPath || '/api/blog';
+    const base = apiPath || getApiBase();
     fetch(`${base}/settings`, {
       headers: { Authorization: `Bearer ${key}` },
     })
@@ -79,7 +82,7 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
     setLoginLoading(true);
 
     try {
-      const base = apiPath || '/api/blog';
+      const base = apiPath || getApiBase();
       const res = await fetch(`${base}/settings`, {
         headers: { Authorization: `Bearer ${inputKey}` },
       });

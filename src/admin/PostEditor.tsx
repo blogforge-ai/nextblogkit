@@ -4,7 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { BlogEditor } from '../editor/Editor';
 import { renderBlocksToHTML } from '../editor/renderer';
 import { SEOPanel } from './SEOPanel';
-import { useAdminApi, getBasePath } from './hooks';
+import { useAdminApi, getBasePath, getAdminPath } from './hooks';
 
 interface PostEditorProps {
   postId?: string;
@@ -117,7 +117,7 @@ export function PostEditor({ postId }: PostEditorProps) {
         const res = await api.post('/posts', body);
         // Redirect to edit page
         if (res.data?._id) {
-          window.location.href = `/admin/blog/${res.data._id}/edit`;
+          window.location.href = `${getAdminPath()}/${res.data._id}/edit`;
           return;
         }
       }
