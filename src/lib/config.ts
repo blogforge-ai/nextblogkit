@@ -16,6 +16,9 @@ const envSchema = z.object({
   BLOGPANEL_R2_BUCKET: z.string().optional(),
   BLOGPANEL_R2_PUBLIC_URL: z.string().optional(),
 
+  // Optional — force a storage backend regardless of what is configured
+  BLOGPANEL_STORAGE: z.enum(['gridfs', 'r2']).optional(),
+
   // Optional — Site info (defaults provided)
   BLOGPANEL_SITE_URL: z.string().optional().default(''),
   BLOGPANEL_SITE_NAME: z.string().optional().default('Blog'),
@@ -36,6 +39,11 @@ export function getEnvConfig(): EnvConfig {
 
   cachedEnv = result.data;
   return cachedEnv;
+}
+
+/** Test-only: invalidates the cached env so a later getEnvConfig() re-parses process.env. */
+export function resetEnvCache(): void {
+  cachedEnv = null;
 }
 
 export function isR2Configured(): boolean {
