@@ -1,5 +1,24 @@
 import { z } from 'zod';
 import type { ObjectId } from 'mongodb';
+import { isAbsoluteUrl } from './url';
+
+/**
+ * A URL that points at an image this install stores.
+ *
+ * Not `z.string().url()`: GridFS is the default backend and it returns
+ * root-relative URLs (`/api/blog/media/file/…`), which `.url()` rejects. With
+ * the strict validator, an image uploaded through the media library could not
+ * be attached as a cover image, an `ogImage`, or an avatar on a default
+ * install — only R2 URLs got through. Both shapes are accepted here and the
+ * consumers that require an absolute URL (Open Graph, JSON-LD, RSS) prefix
+ * `BLOGPANEL_SITE_URL` at the point of use.
+ */
+const mediaUrlSchema = z
+  .string()
+  .min(1)
+  .refine((value) => isAbsoluteUrl(value) || value.startsWith('/'), {
+    message: 'must be an absolute URL or a root-relative path beginning with "/"',
+  });
 
 // ============================================================
 // Block Editor Types
@@ -55,7 +74,7 @@ export const MediaSchema = z.object({
   height: z.number().optional(),
   storageKey: z.string(),
   provider: z.enum(['gridfs', 'r2']),
-  url: z.string().url(),
+  url: mediaUrlSchema,
   alt: z.string().optional(),
   caption: z.string().optional(),
   createdAt: z.date(),
@@ -83,7 +102,7 @@ export interface Media {
 
 export const AuthorSchema = z.object({
   name: z.string().min(1),
-  avatar: z.string().url().optional(),
+  avatar: mediaUrlSchema.optional(),
   bio: z.string().optional(),
   url: z.string().url().optional(),
 });
@@ -103,7 +122,7 @@ export const PostSEOSchema = z.object({
   metaTitle: z.string().optional(),
   metaDescription: z.string().optional(),
   canonicalUrl: z.string().url().optional(),
-  ogImage: z.string().url().optional(),
+  ogImage: mediaUrlSchema.optional(),
   ogType: z.string().default('article'),
   noIndex: z.boolean().default(false),
   structuredData: z.record(z.unknown()).optional(),
@@ -150,7 +169,7 @@ export const CreatePostSchema = z.object({
   coverImage: z
     .object({
       _id: z.string(),
-      url: z.string().url(),
+      url: mediaUrlSchema,
       alt: z.string().optional(),
       caption: z.string().optional(),
       width: z.number().optional(),
@@ -239,7 +258,7 @@ export interface Category {
 export const BlogSettingsSchema = z.object({
   postsPerPage: z.number().min(1).max(100).default(10),
   defaultAuthor: AuthorSchema.optional(),
-  defaultOgImage: z.string().url().optional(),
+  defaultOgImage: mediaUrlSchema.optional(),
   commentSystem: z.enum(['none', 'giscus', 'disqus']).default('none'),
   commentConfig: z.record(z.unknown()).optional(),
   customCSS: z.string().optional(),
@@ -381,6 +400,26 @@ export interface BlogPanelConfig {
     onMediaUpload?: (media: Media) => Promise<void>;
   };
 }
+
+/**
+ * What a user's `next-blogpanel.config.ts` is allowed to contain.
+ *
+ * A plain `Partial<BlogPanelConfig>` only makes the top-level keys optional:
+ * it would demand all five `editor` keys from anyone who wanted to change
+ * `maxImageSize` alone. The merge in `getConfig()`/`setConfig()` has always
+ * been a per-key merge of the nested groups, so the type is what was wrong,
+ * not the behaviour.
+ */
+export type BlogPanelUserConfig = Partial<
+  Omit<BlogPanelConfig, 'editor' | 'seo' | 'auth' | 'features' | 'theme' | 'hooks'>
+> & {
+  editor?: Partial<BlogPanelConfig['editor']>;
+  seo?: Partial<BlogPanelConfig['seo']>;
+  auth?: Partial<BlogPanelConfig['auth']>;
+  features?: Partial<BlogPanelConfig['features']>;
+  theme?: Partial<BlogPanelConfig['theme']>;
+  hooks?: Partial<BlogPanelConfig['hooks']>;
+};
 
 // ============================================================
 // Query Types

@@ -5,6 +5,7 @@ import { AuthorCard } from './AuthorCard';
 import { ReadingProgressBar } from './ReadingProgressBar';
 import { BreadcrumbNav } from './BreadcrumbNav';
 import { BlogCard } from './BlogCard';
+import { absoluteUrl } from '../lib/url';
 
 export interface BlogPostSlots {
   header?: React.ReactNode;
@@ -23,6 +24,18 @@ interface BlogPostPageProps {
   showShareButtons?: boolean;
   showReadingProgress?: boolean;
   basePath?: string;
+  /**
+   * Absolute origin of the site, e.g. `https://example.com` — the value of
+   * `BLOGPANEL_SITE_URL`. Passed as a prop because this is a client
+   * component: `BLOGPANEL_*` variables are server-only and are never inlined
+   * into the browser bundle, so the component cannot read it itself.
+   *
+   * Used to absolutise the JSON-LD URLs. The default GridFS media URL is
+   * root-relative (`/api/blog/media/file/…`) and schema.org consumers fetch
+   * `image` out of band, so without this the `image` property is omitted
+   * rather than emitted as an unresolvable path.
+   */
+  siteUrl?: string;
   className?: string;
   slots?: BlogPostSlots;
 }
@@ -37,6 +50,7 @@ export function BlogPostPage({
   showShareButtons = true,
   showReadingProgress = true,
   basePath = '/blog',
+  siteUrl = '',
   className = '',
   slots,
 }: BlogPostPageProps) {
@@ -65,6 +79,15 @@ export function BlogPostPage({
     : '';
 
   const postUrl = `${basePath}/${post.slug}`;
+  // Page URLs stay relative when no siteUrl is given (unchanged behaviour);
+  // the image is dropped instead, because an unresolvable image URL is worse
+  // than no image property at all.
+  const ldUrl = (path: string) => absoluteUrl(path, siteUrl) ?? path;
+  const ldImage = absoluteUrl(
+    post.coverImage?.url || post.seo?.ogImage,
+    siteUrl,
+    'the JSON-LD image on BlogPostPage (pass the siteUrl prop)'
+  );
   const blogLabel = (() => {
     const segment = basePath.split('/').filter(Boolean).pop() || 'Blog';
     return segment.charAt(0).toUpperCase() + segment.slice(1);
@@ -78,7 +101,7 @@ export function BlogPostPage({
     '@type': 'BlogPosting',
     headline: post.title,
     description: post.excerpt || '',
-    image: post.coverImage?.url || post.seo?.ogImage || undefined,
+    image: ldImage,
     datePublished: post.publishedAt || undefined,
     dateModified: post.updatedAt || post.publishedAt || undefined,
     author: {
@@ -86,7 +109,7 @@ export function BlogPostPage({
       name: post.author?.name || 'Unknown',
       ...(post.author?.url ? { url: post.author.url } : {}),
     },
-    mainEntityOfPage: { '@type': 'WebPage', '@id': postUrl },
+    mainEntityOfPage: { '@type': 'WebPage', '@id': ldUrl(postUrl) },
     ...(post.wordCount ? { wordCount: post.wordCount } : {}),
     ...(post.categories?.[0] ? { articleSection: post.categories[0] } : {}),
   };
@@ -95,11 +118,11 @@ export function BlogPostPage({
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Home', item: '/' },
-      { '@type': 'ListItem', position: 2, name: blogLabel, item: basePath },
+      { '@type': 'ListItem', position: 1, name: 'Home', item: ldUrl('/') },
+      { '@type': 'ListItem', position: 2, name: blogLabel, item: ldUrl(basePath) },
       ...(post.categories?.[0]
         ? [
-            { '@type': 'ListItem', position: 3, name: post.categories[0], item: `${basePath}/category/${post.categories[0]}` },
+            { '@type': 'ListItem', position: 3, name: post.categories[0], item: ldUrl(`${basePath}/category/${post.categories[0]}`) },
             { '@type': 'ListItem', position: 4, name: post.title },
           ]
         : [{ '@type': 'ListItem', position: 3, name: post.title }]),

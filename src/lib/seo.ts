@@ -1,5 +1,6 @@
 import type { BlogPost } from './types';
 import { getEnvConfig, getConfig } from './config';
+import { absoluteUrl } from './url';
 
 export interface MetaTags {
   title: string;
@@ -35,7 +36,17 @@ export function generateMetaTags(post: BlogPost): MetaTags {
   const title = post.seo?.metaTitle || post.title;
   const description = post.seo?.metaDescription || post.excerpt;
   const canonical = post.seo?.canonicalUrl || postUrl;
-  const ogImage = post.seo?.ogImage || post.coverImage?.url;
+
+  // og:image and twitter:image must be absolute — crawlers fetch them out of
+  // band, with no document to resolve a relative path against. The GridFS
+  // default stores root-relative URLs (`/api/blog/media/file/…`), so without
+  // this every social preview on a default install would break silently;
+  // R2's already-absolute URLs pass through untouched.
+  const ogImage = absoluteUrl(
+    post.seo?.ogImage || post.coverImage?.url,
+    env.BLOGPANEL_SITE_URL,
+    'the og:image/twitter:image for a post'
+  );
 
   return {
     title: `${title} | ${env.BLOGPANEL_SITE_NAME}`,
@@ -109,7 +120,13 @@ export function generateStructuredData(post: BlogPost): ArticleStructuredData {
     '@type': 'BlogPosting',
     headline: post.title,
     description: post.excerpt,
-    image: post.coverImage?.url || post.seo?.ogImage,
+    // Same requirement as og:image: schema.org consumers fetch the image
+    // directly, so a relative path is not usable.
+    image: absoluteUrl(
+      post.coverImage?.url || post.seo?.ogImage,
+      env.BLOGPANEL_SITE_URL,
+      'the JSON-LD image for a post'
+    ),
     datePublished: post.publishedAt?.toISOString(),
     dateModified: post.updatedAt.toISOString(),
     author: {

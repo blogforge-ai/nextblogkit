@@ -1,5 +1,6 @@
 import { getCollection } from './db';
 import { getEnvConfig, getConfig } from './config';
+import { absoluteUrl } from './url';
 
 export async function generateRSSFeed(fullContent = false): Promise<string> {
   const env = getEnvConfig();
@@ -32,9 +33,19 @@ export async function generateRSSFeed(fullContent = false): Promise<string> {
         ? new Date(post.publishedAt).toUTCString()
         : new Date(post.createdAt).toUTCString();
 
+      // RSS 2.0 requires <enclosure url> to be an absolute http(s) URL —
+      // readers fetch it with no document base to resolve against. The GridFS
+      // default produces root-relative URLs, so prefix them here; R2 URLs are
+      // already absolute and pass through. Without a site URL the element is
+      // dropped rather than emitted with a relative href.
       let enclosure = '';
-      if (post.coverImage?.url) {
-        enclosure = `\n      <enclosure url="${escapeXml(post.coverImage.url)}" type="image/jpeg" />`;
+      const enclosureUrl = absoluteUrl(
+        post.coverImage?.url,
+        env.BLOGPANEL_SITE_URL,
+        'an RSS <enclosure> image'
+      );
+      if (enclosureUrl) {
+        enclosure = `\n      <enclosure url="${escapeXml(enclosureUrl)}" type="image/jpeg" />`;
       }
 
       return `    <item>
@@ -61,7 +72,7 @@ export async function generateRSSFeed(fullContent = false): Promise<string> {
     <description>Latest posts from ${escapeXml(env.BLOGPANEL_SITE_NAME)}</description>
     <language>en</language>
     <lastBuildDate>${buildDate}</lastBuildDate>
-    <atom:link href="${escapeXml(env.BLOGPANEL_SITE_URL)}/api/blog/rss.xml" rel="self" type="application/rss+xml" />
+    <atom:link href="${escapeXml(env.BLOGPANEL_SITE_URL)}${escapeXml(config.apiPath)}/rss.xml" rel="self" type="application/rss+xml" />
 ${items}
   </channel>
 </rss>`;
