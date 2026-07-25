@@ -1,0 +1,233 @@
+# Components
+
+Three groups: two page-level components that render a whole route, eleven atomic components for building your own layout, and the admin panel.
+
+All of them are client components. Every one accepts a `className` that is appended to its root element.
+
+## Page-level components
+
+`init` scaffolds blog pages out of atomic components, so these two are opt-in. Use them when you want a complete page in one line and only need to customise around the edges.
+
+### `BlogPostPage`
+
+```tsx
+import { BlogPostPage } from 'next-blogpanel/components';
+```
+
+Renders a full post: breadcrumbs, header, cover image, body, table of contents, share buttons, author card, related posts, reading progress bar, and JSON-LD for `BlogPosting`, `BreadcrumbList` and `FAQPage`.
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `post` | object | *required* | A post object, e.g. from `getPostBySlug` |
+| `relatedPosts` | object[] | `[]` | Shown at the bottom |
+| `showTOC` | boolean | `true` | |
+| `tocPosition` | `'sidebar'` \| `'top'` \| `'none'` | `'sidebar'` | |
+| `showAuthor` | boolean | `true` | |
+| `showRelatedPosts` | boolean | `true` | |
+| `showShareButtons` | boolean | `true` | |
+| `showReadingProgress` | boolean | `true` | |
+| `basePath` | string | `'/blog'` | Blog URL prefix, used for every link the page builds |
+| `className` | string | `''` | |
+| `slots` | `BlogPostSlots` | — | |
+
+TOC positions: `'sidebar'` is sticky and appears at 1024px and wider, `'top'` is inline above the body, `'none'` renders nothing. The TOC is only rendered when the post has more than two H2/H3/H4 headings, whatever the setting.
+
+Breadcrumbs label the blog level from the last segment of `basePath` — `/articles` produces "Articles", not "Blog".
+
+```typescript
+interface BlogPostSlots {
+  header?: React.ReactNode;        // above the article
+  footer?: React.ReactNode;        // below the article
+  beforeContent?: React.ReactNode; // between cover image and body
+  afterContent?: React.ReactNode;  // after body, before tags
+}
+```
+
+```tsx
+<BlogPostPage
+  post={post}
+  relatedPosts={relatedPosts}
+  basePath="/blog"
+  slots={{
+    header: <SiteHeader />,
+    footer: <SiteFooter />,
+    afterContent: <NewsletterSignup />,
+  }}
+/>
+```
+
+Post objects come out of MongoDB with `ObjectId` and `Date` values, which cannot cross the server/client boundary. Serialise before passing them down — the scaffolded pages use `JSON.parse(JSON.stringify(post))`.
+
+### `BlogListPage`
+
+```tsx
+import { BlogListPage } from 'next-blogpanel/components';
+```
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `posts` | object[] | *required* | |
+| `total` | number | *required* | Total matching posts, for pagination |
+| `page` | number | `1` | |
+| `postsPerPage` | number | `10` | |
+| `categories` | object[] | `[]` | |
+| `activeCategory` | string | — | Currently filtered category slug |
+| `showCategories` | boolean | `true` | |
+| `showSearch` | boolean | `true` | |
+| `layout` | `'grid'` \| `'list'` \| `'magazine'` | `'grid'` | |
+| `basePath` | string | `'/blog'` | |
+| `apiPath` | string | `'/api/blog'` | Used by the search box |
+| `className` | string | `''` | |
+| `slots` | `BlogListSlots` | — | |
+
+```typescript
+interface BlogListSlots {
+  header?: React.ReactNode;
+  footer?: React.ReactNode;
+  beforePosts?: React.ReactNode;   // between search bar and grid
+  afterPosts?: React.ReactNode;    // after grid, before footer
+  sidebar?: React.ReactNode;       // replaces the default category sidebar
+  renderCard?: (post: any) => React.ReactNode;
+}
+```
+
+```tsx
+<BlogListPage
+  posts={posts}
+  total={total}
+  basePath="/blog"
+  apiPath="/api/blog"
+  slots={{
+    header: <h1>Our Blog</h1>,
+    renderCard: (post) => <MyCard key={post.slug} post={post} />,
+    sidebar: <NewsletterSignup />,
+  }}
+/>
+```
+
+## Atomic components
+
+```tsx
+import {
+  BlogCard, BlogSearch, TableOfContents, ShareButtons, ReadingProgressBar,
+  Pagination, AuthorCard, BreadcrumbNav, CategoryList, TagCloud, CodeBlock,
+} from 'next-blogpanel/components';
+```
+
+| Component | Props |
+|---|---|
+| `BlogCard` | `post`, `layout` (`'vertical'` \| `'horizontal'`), `basePath` |
+| `BlogSearch` | `apiPath` (`'/api/blog'`), `basePath`, `placeholder`, `onSearch` |
+| `TableOfContents` | `headings: { id, text, level }[]` |
+| `ShareButtons` | `url`, `title` |
+| `ReadingProgressBar` | — |
+| `Pagination` | `currentPage`, `totalPages`, `basePath`, `category` |
+| `AuthorCard` | `author: { name, avatar?, bio?, url? }` |
+| `BreadcrumbNav` | `items: { label, href? }[]` |
+| `CategoryList` | `categories`, `activeCategory`, `basePath` |
+| `TagCloud` | `tags: { name, count }[]`, `basePath` |
+| `CodeBlock` | `code`, `language` (`'plaintext'`), `filename` |
+
+Notes:
+
+- `BlogSearch` queries `${apiPath}/posts?q=…&limit=5&status=published` as you type. Give it `apiPath` if yours is not `/api/blog`.
+- `TableOfContents` tracks the active heading with an `IntersectionObserver`. It takes an already-extracted heading list, not the post.
+- `TagCloud` sizes tags by relative count.
+- `CodeBlock` highlights with Shiki and includes a copy button.
+
+## Admin components
+
+```tsx
+import {
+  AdminLayout, Dashboard, PostList, PostEditor, MediaLibrary,
+  CategoryManager, SettingsPage, SEOPanel,
+  useAdminApi, setApiBase, setBasePath, getBasePath,
+} from 'next-blogpanel/admin';
+```
+
+### `AdminLayout`
+
+Wraps every admin page with the sidebar and the authentication gate.
+
+| Prop | Type | Default | Description |
+|---|---|---|---|
+| `children` | ReactNode | *required* | |
+| `apiKey` | string | — | Skips the login prompt. Still validated against the server. |
+| `apiPath` | string | `'/api/blog'` | Prefix for every admin API call |
+| `adminPath` | string | `'/admin/blog'` | Prefix for sidebar nav links |
+| `basePath` | string | `'/blog'` | Public blog prefix, used for "View" links and the SEO preview |
+
+If you changed any path, pass it here. The scaffolded `layout.tsx` already does:
+
+```tsx
+// app/admin/blog/layout.tsx
+import { AdminLayout } from 'next-blogpanel/admin';
+import 'next-blogpanel/styles/admin.css';
+
+export default function AdminBlogLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <AdminLayout adminPath="/admin/blog" apiPath="/api/blog" basePath="/blog">
+      {children}
+    </AdminLayout>
+  );
+}
+```
+
+`AdminLayout` pushes those three values into module-level state that the other admin components read, which is why the child pages take no props of their own.
+
+### Authentication
+
+On first visit the panel prompts for `BLOGPANEL_API_KEY` and validates it with `GET ${apiPath}/settings` before accepting it. A valid key is kept in `sessionStorage` under `blogpanel_api_key` and re-validated on every page load; an invalid or revoked key is cleared and you are asked again. Signing out removes the key.
+
+The key never leaves the browser except as a Bearer header, and `sessionStorage` means it is gone when the tab closes.
+
+### The pages
+
+| Component | What it does |
+|---|---|
+| `Dashboard` | Total, published and draft counts, plus recent posts |
+| `PostList` | All posts with status badges, search, bulk actions, and "View" links built from `basePath` |
+| `PostEditor` | TipTap editor, cover image with media picker, SEO panel, author, categories, tags, scheduling, revision history |
+| `MediaLibrary` | Upload and delete, with size, dimensions and upload date |
+| `CategoryManager` | Name, slug, description |
+| `SettingsPage` | Site name, site URL, posts per page, and API token management |
+| `SEOPanel` | Meta title, description, focus keyword, and the 17-check score. Embedded in `PostEditor`. |
+
+`SettingsPage` is also where scoped API tokens are generated. Tokens are shown in plaintext once, at creation, and only their hash is stored.
+
+## Editor
+
+```tsx
+import { BlogEditor, type BlogEditorProps } from 'next-blogpanel/editor';
+```
+
+| Prop | Type | Default |
+|---|---|---|
+| `content` | `Record<string, unknown>` | — |
+| `onChange` | `(content) => void` | — |
+| `onSave` | `(content) => void` | — |
+| `uploadImage` | `(file: File) => Promise<{ url, alt? }>` | — |
+| `onBrowseMedia` | `() => Promise<{ url, alt? } \| null>` | — |
+| `placeholder` | string | `'Start writing your post… Type "/" for commands'` |
+| `autosaveInterval` | number | `30000` |
+
+Passing `onBrowseMedia` swaps the `Image` slash command for a `Media Library` one. Omitting `uploadImage` falls back to a throwaway `blob:` URL with a console warning — fine for a scratch page, useless for anything persisted. See [api.md](api.md) for a working handler.
+
+## Stylesheets
+
+```tsx
+import 'next-blogpanel/styles/blog.css';   // app/blog/layout.tsx
+import 'next-blogpanel/styles/admin.css';  // app/admin/blog/layout.tsx
+```
+
+| Stylesheet | Import in | Contents |
+|---|---|---|
+| `styles/blog.css` | Blog layout | Blog list, post page, TOC, cards, pagination. Pulls in `globals.css` and `prose.css`. |
+| `styles/admin.css` | Admin layout | Admin panel, dashboard, forms, tables. Pulls in `globals.css` and `editor.css`. |
+| `styles/globals.css` | Root layout, optional | CSS variables, buttons, forms, utilities |
+| `styles/prose.css` | — | Post body typography |
+| `styles/editor.css` | — | TipTap editor |
+
+The scaffolded layouts already import the first two, and those two pull in the other three. Import `globals.css` yourself only when you use atomic components on a page that loads neither.
+
+Every class is prefixed `nbp-`, every custom property `--nbp-`. See [theming.md](theming.md).
