@@ -1,7 +1,14 @@
 // Next BlogPanel — Main Entry Point
 
 // Config
-export { defineConfig, getConfig, getEnvConfig, getBlogConfig } from './lib/config';
+export {
+  defineConfig,
+  setConfig,
+  isConfigInstalled,
+  getConfig,
+  getEnvConfig,
+  getBlogConfig,
+} from './lib/config';
 
 // Database
 export {
@@ -27,7 +34,13 @@ export {
 } from './lib/db';
 
 // Storage
-export { R2StorageProvider } from './lib/storage';
+// Both concrete providers are exported, not just R2: GridFS is the default
+// backend, so exporting only R2 left the one provider most installs actually
+// use unconstructible from outside the package. `StorageProvider` itself is
+// still deliberately unexported — registering a third backend needs
+// `Media.provider` widened beyond 'gridfs' | 'r2' and is tracked separately.
+export { R2StorageProvider, GridFSStorageProvider, getStorageProvider } from './lib/storage';
+export type { MediaUploadResult, StorageObject } from './lib/storage';
 
 // Utilities
 export { generateSlug, ensureUniqueSlug } from './lib/slug';
@@ -41,7 +54,11 @@ export { generateSitemap } from './lib/sitemap';
 export { generateRSSFeed } from './lib/rss';
 
 // Image Processing
-export { processImage } from './lib/image';
+export { processImage, ImageTooLargeError } from './lib/image';
+export type { ProcessedImage } from './lib/image';
+
+// URLs
+export { absoluteUrl, isAbsoluteUrl } from './lib/url';
 
 // Editor
 export { renderBlocksToHTML, extractHeadings, extractFAQItems } from './editor/renderer';
@@ -66,6 +83,7 @@ export type {
   PostListQuery,
   MediaListQuery,
   BlogPanelConfig,
+  BlogPanelUserConfig,
   ApiResponse,
   ApiSuccessResponse,
   ApiErrorResponse,

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getTemplates } from '../../src/cli/templates';
+import { getTemplates, setupSpecifier } from '../../src/cli/templates';
 
 const CUSTOM = { blogPath: '/blogs', adminPath: '/team-admin', apiPath: '/api/blogs' };
 const DEFAULT = { blogPath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog' };
@@ -50,6 +50,50 @@ describe('getTemplates', () => {
   it('scaffolds the public media file route under the configured api path', () => {
     const paths = getTemplates(CUSTOM).map((t) => t.path);
     expect(paths).toContain('api/blogs/media/file/[...key]/route.ts');
+  });
+
+  it('every scaffolded file imports the setup module that installs the config', () => {
+    // Without this the user's next-blogpanel.config.ts is generated and never
+    // read, and every path in it — apiPath above all — is silently ignored at
+    // runtime. Next.js instantiates server modules per route entry, so no
+    // single route can install the config on behalf of the others: the import
+    // has to be in all of them.
+    const templates = getTemplates(CUSTOM);
+    const setup = templates.find((t) => t.path === 'next-blogpanel.setup.ts');
+
+    expect(setup).toBeDefined();
+    expect(setup!.content).toContain("import { setConfig } from 'next-blogpanel'");
+    expect(setup!.content).toContain("import config from '../next-blogpanel.config'");
+    expect(setup!.content).toContain('setConfig(config)');
+
+    for (const t of templates) {
+      if (t.path === 'next-blogpanel.setup.ts') continue;
+      expect(t.content).toContain(`import '${setupSpecifier(t.path)}';`);
+    }
+  });
+
+  it('points each setup import at the app directory, however deep the file is', () => {
+    const templates = getTemplates(CUSTOM);
+    const byPath = (p: string) => templates.find((t) => t.path === p)!;
+
+    // app/blogs/page.tsx -> app/next-blogpanel.setup.ts
+    expect(byPath('blogs/page.tsx').content).toContain("import '../next-blogpanel.setup';");
+    expect(byPath('blogs/[slug]/page.tsx').content).toContain(
+      "import '../../next-blogpanel.setup';"
+    );
+    expect(byPath('api/blogs/posts/route.ts').content).toContain(
+      "import '../../../next-blogpanel.setup';"
+    );
+    expect(byPath('api/blogs/media/file/[...key]/route.ts').content).toContain(
+      "import '../../../../../next-blogpanel.setup';"
+    );
+  });
+
+  it('reaches the root config from src/app when told to', () => {
+    const setup = getTemplates({ ...DEFAULT, configImport: '../../next-blogpanel.config' }).find(
+      (t) => t.path === 'next-blogpanel.setup.ts'
+    )!;
+    expect(setup.content).toContain("import config from '../../next-blogpanel.config'");
   });
 
   it('collapses the blog and admin trees onto each other when both paths normalise to the site root', () => {

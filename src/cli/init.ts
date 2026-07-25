@@ -27,9 +27,8 @@ export async function init(options: InitOptions) {
   }
 
   // Detect app directory
-  const appDir = fs.existsSync(path.join(cwd, 'src', 'app'))
-    ? path.join(cwd, 'src', 'app')
-    : path.join(cwd, 'app');
+  const usesSrcDir = fs.existsSync(path.join(cwd, 'src', 'app'));
+  const appDir = usesSrcDir ? path.join(cwd, 'src', 'app') : path.join(cwd, 'app');
 
   if (!fs.existsSync(appDir)) {
     console.error('Error: No app/ directory found. Next BlogPanel requires the Next.js App Router.');
@@ -90,7 +89,13 @@ export async function init(options: InitOptions) {
   console.log('  Next BlogPanel — Initializing...');
   console.log('');
 
-  const templates = getTemplates(options);
+  // The setup module sits inside the app directory and imports the config
+  // file from the project root, so how far up that is depends on whether the
+  // app lives at app/ or src/app/.
+  const templates = getTemplates({
+    ...options,
+    configImport: usesSrcDir ? '../../next-blogpanel.config' : '../next-blogpanel.config',
+  });
 
   for (const template of templates) {
     const filePath = path.join(appDir, template.path);

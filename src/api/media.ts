@@ -140,6 +140,15 @@ export async function POST(request: Request) {
     return jsonSuccess(media, undefined, 201);
   } catch (error) {
     console.error('[blogpanel] POST /media error:', error);
+
+    // A missing runtime config is an installation mistake with an exact fix,
+    // and this endpoint is authenticated, so pass the message through instead
+    // of flattening it to "Failed to upload media" — otherwise the developer
+    // has to go digging in the server log to find out what to do.
+    if (error instanceof Error && error.message.startsWith('Next BlogPanel:')) {
+      return jsonError('CONFIG_NOT_INSTALLED', error.message, 500);
+    }
+
     return jsonError('INTERNAL_ERROR', 'Failed to upload media', 500);
   }
 }

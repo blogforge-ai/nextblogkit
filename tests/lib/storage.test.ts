@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { getStorageProvider, GridFSStorageProvider, R2StorageProvider } from '../../src/lib/storage';
-import { resetEnvCache } from '../../src/lib/config';
+import { resetEnvCache, setConfig, resetConfig } from '../../src/lib/config';
+
+const SCAFFOLDED = { basePath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog' };
 
 const R2_VARS = {
   BLOGPANEL_R2_ACCOUNT_ID: 'acct',
@@ -67,5 +69,48 @@ describe('GridFSStorageProvider', () => {
   it('deleting a missing key resolves without throwing', async () => {
     const provider = new GridFSStorageProvider();
     await expect(provider.delete('media/2020/01/deadbeef-gone.webp')).resolves.toBeUndefined();
+  });
+});
+
+describe('GridFS media URLs come from the installed config', () => {
+  // The release-blocking bug: the config file was generated but never loaded,
+  // so an install scaffolded with `--api-path /api/articles` wrote
+  // `/api/blog/media/file/...` into the media document AND into the body of
+  // every post embedding the image — a route that does not exist, and one that
+  // correcting the config afterwards cannot repair. These two tests fail if
+  // the user's config stops reaching the server.
+  afterEach(() => {
+    resetConfig();
+    setConfig(SCAFFOLDED);
+  });
+
+  it('uses the configured apiPath, not the default', async () => {
+    setConfig({ ...SCAFFOLDED, apiPath: '/api/articles' });
+
+    const uploaded = await new GridFSStorageProvider().upload(
+      Buffer.from('hello gridfs'),
+      'photo.webp',
+      'image/webp'
+    );
+
+    expect(uploaded.url).toBe(`/api/articles/media/file/${uploaded.key}`);
+    expect(uploaded.url).not.toContain('/api/blog');
+
+    await new GridFSStorageProvider().delete(uploaded.key);
+  });
+
+  it('refuses to invent a URL when no config reached the server, and stores nothing', async () => {
+    resetConfig();
+    const provider = new GridFSStorageProvider();
+
+    await expect(
+      provider.upload(Buffer.from('hello gridfs'), 'orphan.webp', 'image/webp')
+    ).rejects.toThrow(/no configuration has been installed/i);
+
+    // The refusal has to come before the bytes are written, or every rejected
+    // upload would leave an unreferenced object behind in the bucket.
+    setConfig(SCAFFOLDED);
+    const listed = await provider.list();
+    expect(listed.some((o) => o.key.endsWith('-orphan.webp'))).toBe(false);
   });
 });

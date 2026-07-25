@@ -1,6 +1,16 @@
-export { getConfig, getEnvConfig, getBlogConfig, defineConfig, isR2Configured } from './config';
+export {
+  getConfig,
+  setConfig,
+  isConfigInstalled,
+  getEnvConfig,
+  getBlogConfig,
+  defineConfig,
+  isR2Configured,
+} from './config';
 export { getDb, getCollection, ensureIndexes, listPosts, getPostBySlug, getPostById, listCategories, getCategoryBySlug } from './db';
-export { R2StorageProvider } from './storage';
+export { R2StorageProvider, GridFSStorageProvider, getStorageProvider } from './storage';
+export type { MediaUploadResult, StorageObject } from './storage';
+export { absoluteUrl, isAbsoluteUrl } from './url';
 export { generateSlug, ensureUniqueSlug } from './slug';
 export { calculateReadingTime, countWords, extractTextFromHTML, extractTextFromBlocks } from './reading-time';
 export { searchPosts } from './search';
@@ -8,6 +18,7 @@ export { generateMetaTags, generateStructuredData, generateFAQStructuredData, ge
 export { calculateSEOScore } from './seo-scorer';
 export { generateSitemap } from './sitemap';
 export { generateRSSFeed } from './rss';
-export { processImage } from './image';
+export { processImage, ImageTooLargeError } from './image';
+export type { ProcessedImage } from './image';
 
 export type * from './types';

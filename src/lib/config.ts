@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { BlogPanelConfig } from './types';
+import type { BlogPanelConfig, BlogPanelUserConfig } from './types';
 import { DEFAULT_MAX_IMAGE_SIZE, DEFAULT_MAX_UPLOAD_SIZE } from './limits';
 
 const envSchema = z.object({
@@ -129,16 +129,8 @@ const defaultConfig: BlogPanelConfig = {
   hooks: {},
 };
 
-let cachedConfig: BlogPanelConfig | null = null;
-
-export function defineConfig(config: Partial<BlogPanelConfig>): Partial<BlogPanelConfig> {
-  return config;
-}
-
-export function getConfig(userConfig?: Partial<BlogPanelConfig>): BlogPanelConfig {
-  if (cachedConfig && !userConfig) return cachedConfig;
-
-  const merged: BlogPanelConfig = {
+function mergeConfig(userConfig?: BlogPanelUserConfig): BlogPanelConfig {
+  return {
     ...defaultConfig,
     ...userConfig,
     editor: { ...defaultConfig.editor, ...userConfig?.editor },
@@ -152,12 +144,107 @@ export function getConfig(userConfig?: Partial<BlogPanelConfig>): BlogPanelConfi
     },
     hooks: { ...defaultConfig.hooks, ...userConfig?.hooks },
   };
+}
 
-  if (!userConfig) {
-    cachedConfig = merged;
+/**
+ * Where the installed configuration lives.
+ *
+ * Deliberately NOT a module-level `let`. Next.js instantiates server modules
+ * per route entry: a value assigned to module scope while handling
+ * `/api/blog/media` is not guaranteed to be visible to the module instance
+ * that serves `/blog/[slug]`, and in a production build with per-route
+ * bundling it usually is not. Module state would therefore make "did the
+ * user's config reach this code?" depend on which route the request happened
+ * to hit first — the exact class of bug that shipped `/api/blog/...` image
+ * URLs into databases scaffolded with `--api-path /api/articles`.
+ *
+ * `globalThis` keyed by a `Symbol.for()` is process-wide and shared by every
+ * bundle in that process (the same reason the standard Next.js MongoClient
+ * singleton lives there), so one `setConfig()` call from any entry point
+ * installs the configuration for all of them. The symbol is registry-keyed so
+ * that two copies of this module — duplicated by bundling, or by two
+ * different versions of the package in one tree — still address the same slot.
+ */
+const CONFIG_SLOT = Symbol.for('next-blogpanel.config.v1');
+
+interface ConfigSlot {
+  /** True once setConfig() has run in this process. */
+  installed: boolean;
+  config: BlogPanelConfig;
+}
+
+function slot(): ConfigSlot {
+  const store = globalThis as unknown as Record<symbol, ConfigSlot | undefined>;
+  let current = store[CONFIG_SLOT];
+  if (!current) {
+    current = { installed: false, config: mergeConfig() };
+    store[CONFIG_SLOT] = current;
   }
+  return current;
+}
 
+export function defineConfig(config: BlogPanelUserConfig): BlogPanelUserConfig {
+  return config;
+}
+
+/**
+ * Installs the user's `next-blogpanel.config.ts` into the server runtime.
+ *
+ * Called by the `next-blogpanel.setup` module that `init` scaffolds, which
+ * every generated route handler, layout and page imports. Calling it more
+ * than once is fine and expected — each bundled copy of the setup module
+ * installs the same object, and the last call wins.
+ *
+ * The argument is merged over the defaults, never over a previously installed
+ * config, so the result never depends on how many times this ran or in what
+ * order.
+ */
+export function setConfig(userConfig: BlogPanelUserConfig): BlogPanelConfig {
+  const merged = mergeConfig(userConfig);
+  const current = slot();
+  current.config = merged;
+  current.installed = true;
   return merged;
+}
+
+/** True once a `setConfig()` call has installed a configuration in this process. */
+export function isConfigInstalled(): boolean {
+  return slot().installed;
+}
+
+export function getConfig(userConfig?: BlogPanelUserConfig): BlogPanelConfig {
+  // A caller passing overrides gets a one-off merge and does not disturb, or
+  // read, whatever is installed.
+  if (userConfig) return mergeConfig(userConfig);
+  return slot().config;
+}
+
+/**
+ * Returns `apiPath` for callers that must not fall back to the default.
+ *
+ * `getConfig().apiPath` answers "/api/blog" whether that is what the user
+ * configured or whether nothing was ever installed, and the two are
+ * indistinguishable. That is harmless for a link, but GridFS media URLs are
+ * built from it and persisted — into the `nbk_media` document and into the
+ * body of every post that embeds the image. A guessed prefix there is not
+ * recoverable by fixing the config later, so guessing is refused.
+ */
+export function requireApiPath(context: string): string {
+  const current = slot();
+  if (!current.installed) {
+    throw new Error(
+      `Next BlogPanel: no configuration has been installed in this server runtime, so ${context} cannot be resolved.\n` +
+        `  This value is built from \`apiPath\` and then stored permanently, so falling back to the default ('${defaultConfig.apiPath}') would write a URL that may never resolve.\n` +
+        `  Fix: import the setup module \`next-blogpanel init\` generated next to your app directory (app/next-blogpanel.setup.ts) from the route handler that reaches this code, or call setConfig(config) yourself before serving requests.\n` +
+        `  See docs/configuration.md — "Getting the config to the server".`
+    );
+  }
+  return current.config.apiPath;
+}
+
+/** Test-only: drops the installed configuration so the next read starts clean. */
+export function resetConfig(): void {
+  delete (globalThis as unknown as Record<symbol, ConfigSlot | undefined>)[CONFIG_SLOT];
 }
 
 export function getBlogConfig() {

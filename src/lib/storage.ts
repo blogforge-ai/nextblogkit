@@ -5,7 +5,7 @@ import {
   ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 import { GridFSBucket } from 'mongodb';
-import { getEnvConfig, isR2Configured, getConfig } from './config';
+import { getEnvConfig, isR2Configured, requireApiPath } from './config';
 import { getDb } from './db';
 import { randomUUID } from 'crypto';
 
@@ -137,6 +137,15 @@ export class GridFSStorageProvider implements StorageProvider {
     filename: string,
     contentType: string
   ): Promise<MediaUploadResult> {
+    // requireApiPath, not getConfig().apiPath: this URL is persisted into the
+    // media document and into the body of every post that embeds the image,
+    // so a default guessed in place of a config that never reached the server
+    // would bake in a route that does not exist — and correcting the config
+    // afterwards would not repair a single already-written reference. Fail
+    // loudly instead, and fail *before* the bytes are written so a refused
+    // upload leaves nothing behind in the bucket.
+    const apiPath = requireApiPath('the URL for this GridFS upload');
+
     const bucket = await this.bucket();
     const key = generateKey(filename);
 
@@ -147,7 +156,6 @@ export class GridFSStorageProvider implements StorageProvider {
       stream.end(file);
     });
 
-    const { apiPath } = getConfig();
     return {
       key,
       url: `${apiPath}/media/file/${key}`,

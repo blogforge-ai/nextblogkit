@@ -1,7 +1,14 @@
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { beforeAll, afterAll } from 'vitest';
+import { setConfig } from '../src/lib/config';
 
 let mongo: MongoMemoryServer | undefined;
+
+// Stands in for the generated `next-blogpanel.setup` module that every
+// scaffolded route imports: without it nothing has installed a config, which
+// is the unconfigured state the GridFS provider now refuses to guess through.
+// Tests that care about that refusal call resetConfig()/setConfig() themselves.
+setConfig({ basePath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog' });
 
 beforeAll(async () => {
   mongo = await MongoMemoryServer.create();
