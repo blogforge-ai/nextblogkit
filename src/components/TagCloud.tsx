@@ -1,7 +1,5 @@
 'use client';
 
-import React from 'react';
-
 interface TagCloudProps {
   tags: { name: string; count: number }[];
   basePath?: string;

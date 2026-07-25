@@ -110,7 +110,7 @@ export const ImageUpload = Image.extend({
 
   addProseMirrorPlugins() {
     const opts = this.options as any;
-    const { uploadFn, maxSize, allowedTypes } = opts;
+    const { maxSize, allowedTypes } = opts;
     const editorRef = this.editor;
 
     return [

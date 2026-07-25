@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useAdminApi } from './hooks';
 
 interface CategoryItem {
@@ -31,10 +31,10 @@ export function CategoryManager() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [api]);
 
   useEffect(() => {
-    loadCategories();
+    void loadCategories();
   }, [loadCategories]);
 
   const resetForm = () => {
@@ -65,7 +65,7 @@ export function CategoryManager() {
         await api.post('/categories', body);
       }
       resetForm();
-      loadCategories();
+      void loadCategories();
     } catch (err: any) {
       setError(err.message || 'Failed to save');
     }
@@ -82,7 +82,7 @@ export function CategoryManager() {
     if (!confirm('Delete this category?')) return;
     try {
       await api.del(`/categories?id=${id}`);
-      loadCategories();
+      void loadCategories();
     } catch (err) {
       console.error('Delete failed:', err);
     }
@@ -99,7 +99,7 @@ export function CategoryManager() {
         api.put(`/categories?id=${categories[idx]._id}`, { order: categories[swapIdx].order }),
         api.put(`/categories?id=${categories[swapIdx]._id}`, { order: categories[idx].order }),
       ]);
-      loadCategories();
+      void loadCategories();
     } catch (err) {
       console.error('Reorder failed:', err);
     }

@@ -1,7 +1,5 @@
 'use client';
 
-import React from 'react';
-
 interface SEOPanelProps {
   seo: Record<string, unknown>;
   onChange: (seo: Record<string, unknown>) => void;

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useAdminApi, getApiBase } from './hooks';
 
 interface TokenItem {
@@ -32,11 +32,10 @@ function ApiTokensSection() {
     } finally {
       setLoading(false);
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [api]);
 
   useEffect(() => {
-    fetchTokens();
+    void fetchTokens();
   }, [fetchTokens]);
 
   const handleGenerate = async () => {
@@ -47,7 +46,7 @@ function ApiTokensSection() {
       const res = await api.post('/tokens', { name: tokenName.trim() });
       setNewToken(res.data.plainToken);
       setTokenName('');
-      fetchTokens();
+      void fetchTokens();
     } catch (err: any) {
       setError(err.message || 'Failed to generate token');
     } finally {
@@ -70,7 +69,7 @@ function ApiTokensSection() {
   };
 
   const copyToken = () => {
-    navigator.clipboard.writeText(newToken);
+    void navigator.clipboard.writeText(newToken);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -266,7 +265,7 @@ function ApiReferenceSection() {
   -d '{ "title": "My Post", "content": [{"type":"paragraph","content":[{"type":"text","text":"Hello!"}]}], "contentHTML": "<p>Hello!</p>", "status": "published" }'`;
 
   const copyText = (text: string, setCopied: (v: boolean) => void) => {
-    navigator.clipboard.writeText(text);
+    void navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -414,7 +413,7 @@ export function SettingsPage() {
       .then((res) => setSettings(res.data || {}))
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, []);
+  }, [api]);
 
   const handleSave = async () => {
     setSaving(true);

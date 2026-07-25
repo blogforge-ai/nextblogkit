@@ -1,5 +1,3 @@
-import React from 'react';
-
 interface CategoryItem {
   name: string;
   slug: string;

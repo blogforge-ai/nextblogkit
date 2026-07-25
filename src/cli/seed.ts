@@ -5,7 +5,7 @@ export async function seed() {
 
   try {
     // Dynamic import to avoid bundling issues
-    const { getDb, ensureIndexes } = await import('../lib/db');
+    const { ensureIndexes } = await import('../lib/db');
     const { createPost, createCategory } = await import('../lib/db');
 
     // Ensure indexes first

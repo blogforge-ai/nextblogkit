@@ -40,10 +40,10 @@ export function MediaLibrary() {
     } finally {
       setLoading(false);
     }
-  }, [page]);
+  }, [page, api]);
 
   useEffect(() => {
-    loadMedia();
+    void loadMedia();
   }, [loadMedia]);
 
   const handleUpload = async (files: FileList | File[]) => {
@@ -54,7 +54,7 @@ export function MediaLibrary() {
         formData.append('file', file);
         await api.post('/media', formData);
       }
-      loadMedia();
+      void loadMedia();
     } catch (err) {
       console.error('Upload failed:', err);
     } finally {
@@ -67,7 +67,7 @@ export function MediaLibrary() {
     try {
       await api.del(`/media?id=${id}`);
       setSelected(null);
-      loadMedia();
+      void loadMedia();
     } catch (err) {
       console.error('Delete failed:', err);
     }
@@ -83,7 +83,7 @@ export function MediaLibrary() {
     e.preventDefault();
     setDragOver(false);
     if (e.dataTransfer.files.length) {
-      handleUpload(e.dataTransfer.files);
+      void handleUpload(e.dataTransfer.files);
     }
   };
 

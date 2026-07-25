@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 
 let _apiBase = '/api/blog';
 let _basePath = '/blog';
@@ -88,5 +88,12 @@ export function useAdminApi() {
     return apiRequest(path, { method: 'DELETE' });
   }, []);
 
-  return { get, post, put, del };
+  // Memoized so `api` is referentially stable across renders (get/post/put/del
+  // already are, via useCallback([]) above). Without this, every call site
+  // that does `useEffect(..., [api])` or `useCallback(..., [api])` — and every
+  // admin page does — would either have to omit `api` from its dependency
+  // array (the exhaustive-deps warning this used to produce) or, if it
+  // included `api` as the lint rule suggests, re-run on every single render
+  // because `{ get, post, put, del }` was a fresh object literal each time.
+  return useMemo(() => ({ get, post, put, del }), [get, post, put, del]);
 }

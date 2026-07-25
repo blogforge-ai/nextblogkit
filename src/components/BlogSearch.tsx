@@ -62,7 +62,7 @@ export function BlogSearch({
     if (debounceRef.current) clearTimeout(debounceRef.current);
 
     debounceRef.current = setTimeout(() => {
-      search(value);
+      void search(value);
       onSearch?.(value);
     }, 300);
   };

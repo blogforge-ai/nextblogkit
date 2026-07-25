@@ -71,11 +71,15 @@ export function BlogEditor({
       description: 'Choose from uploaded images',
       icon: '📁',
       command: (editor) => {
-        onBrowseMedia().then((result) => {
-          if (result) {
-            editor.chain().focus().setImage({ src: result.url, alt: result.alt || '' }).run();
-          }
-        });
+        onBrowseMedia()
+          .then((result) => {
+            if (result) {
+              editor.chain().focus().setImage({ src: result.url, alt: result.alt || '' }).run();
+            }
+          })
+          .catch((err) => {
+            console.error('[Next BlogPanel] onBrowseMedia failed:', err);
+          });
       },
     };
     const cmds = [...defaultSlashCommands];

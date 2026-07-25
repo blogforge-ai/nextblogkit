@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAdminApi, getAdminPath } from './hooks';
 
 interface DashboardStats {
@@ -52,8 +52,8 @@ export function Dashboard() {
         setLoading(false);
       }
     }
-    loadDashboard();
-  }, []);
+    void loadDashboard();
+  }, [api]);
 
   if (loading) {
     return <div className="nbp-loading">Loading dashboard...</div>;

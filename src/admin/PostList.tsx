@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useAdminApi, getBasePath, getAdminPath } from './hooks';
 
 interface Post {
@@ -43,17 +43,17 @@ export function PostList() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, searchQuery]);
+  }, [page, statusFilter, searchQuery, api]);
 
   useEffect(() => {
-    loadPosts();
+    void loadPosts();
   }, [loadPosts]);
 
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to archive this post?')) return;
     try {
       await api.del(`/posts?id=${id}`);
-      loadPosts();
+      void loadPosts();
     } catch (err) {
       console.error('Delete failed:', err);
     }
@@ -76,7 +76,7 @@ export function PostList() {
       }
     }
     setSelected(new Set());
-    loadPosts();
+    void loadPosts();
   };
 
   const totalPages = Math.ceil(total / limit);

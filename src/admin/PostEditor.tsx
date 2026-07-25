@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { BlogEditor } from '../editor/Editor';
 import { renderBlocksToHTML } from '../editor/renderer';
 import { SEOPanel } from './SEOPanel';
@@ -60,7 +60,7 @@ export function PostEditor({ postId }: PostEditorProps) {
         setScheduledAt(post.scheduledAt ? new Date(post.scheduledAt).toISOString().slice(0, 16) : '');
       }).catch((err) => setError(err.message)).finally(() => setLoading(false));
     }
-  }, [postId]);
+  }, [postId, api]);
 
   const generateSlug = (text: string) => {
     return text
@@ -142,7 +142,7 @@ export function PostEditor({ postId }: PostEditorProps) {
         setLastSaved(new Date().toLocaleTimeString());
       }).catch(() => {});
     },
-    [postId]
+    [postId, api]
   );
 
   const uploadImage = async (file: File) => {
@@ -197,7 +197,7 @@ export function PostEditor({ postId }: PostEditorProps) {
   const handleBrowseMedia = (): Promise<{ url: string; alt?: string } | null> => {
     return new Promise((resolve) => {
       setMediaPickerResolve(() => resolve);
-      openMediaPicker('editor');
+      void openMediaPicker('editor');
     });
   };
 

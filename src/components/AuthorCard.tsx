@@ -1,5 +1,3 @@
-import React from 'react';
-
 interface AuthorCardProps {
   author: {
     name: string;
