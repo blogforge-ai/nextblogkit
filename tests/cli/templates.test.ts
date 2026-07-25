@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { getTemplates } from '../../src/cli/templates';
 
-const CUSTOM = { blogPath: '/blogs', adminPath: '/admin/blogs', apiPath: '/api/blogs' };
+const CUSTOM = { blogPath: '/blogs', adminPath: '/team-admin', apiPath: '/api/blogs' };
 const DEFAULT = { blogPath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog' };
 
 describe('getTemplates', () => {
@@ -9,7 +9,7 @@ describe('getTemplates', () => {
     const paths = getTemplates(CUSTOM).map((t) => t.path);
     expect(paths).toContain('blogs/page.tsx');
     expect(paths).toContain('blogs/[slug]/page.tsx');
-    expect(paths).toContain('admin/blogs/settings/page.tsx');
+    expect(paths).toContain('team-admin/settings/page.tsx');
     expect(paths).toContain('api/blogs/posts/route.ts');
   });
 
@@ -25,7 +25,7 @@ describe('getTemplates', () => {
     for (const t of getTemplates(CUSTOM)) {
       expect(t.content).not.toContain('"/blog"');
       expect(t.content).not.toContain('"/api/blog"');
-      expect(t.content).not.toContain('"/admin/blog"');
+      expect(t.content).not.toContain('/admin/blog');
     }
     const listPage = getTemplates(CUSTOM).find((t) => t.path === 'blogs/page.tsx')!;
     expect(listPage.content).toContain('basePath="/blogs"');
@@ -45,5 +45,17 @@ describe('getTemplates', () => {
     expect(paths).toContain('writing/page.tsx');
     expect(paths).toContain('admin/writing/page.tsx');
     expect(paths).toContain('api/writing/posts/route.ts');
+  });
+
+  it('collapses the blog and admin trees onto each other when both paths normalise to the site root', () => {
+    // Pinning the underlying invariant: getTemplates itself has no guard against
+    // this, so it silently produces duplicate paths. init.ts is responsible for
+    // rejecting this combination before any file is written — this test just
+    // documents why that guard is necessary.
+    const paths = getTemplates({ blogPath: '/', adminPath: '/', apiPath: '/api/blog' }).map((t) => t.path);
+    const layoutCount = paths.filter((p) => p === '/layout.tsx').length;
+    expect(layoutCount).toBeGreaterThan(1);
+    const pageCount = paths.filter((p) => p === '/page.tsx').length;
+    expect(pageCount).toBeGreaterThan(1);
   });
 });

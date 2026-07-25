@@ -10,12 +10,12 @@ interface TemplateOptions {
 }
 
 /** Strips leading and trailing slashes so a URL path can be used as a directory under app/. */
-function toDir(urlPath: string): string {
+export function toDir(urlPath: string): string {
   return urlPath.replace(/^\/+/, '').replace(/\/+$/, '');
 }
 
 /** Normalises a URL path to a single leading slash and no trailing slash. */
-function toUrl(urlPath: string): string {
+export function toUrl(urlPath: string): string {
   return '/' + toDir(urlPath);
 }
 

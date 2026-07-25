@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { getTemplates } from './templates';
+import { getTemplates, toDir, toUrl } from './templates';
 
 interface InitOptions {
   blogPath: string;
@@ -36,11 +36,49 @@ export async function init(options: InitOptions) {
     process.exit(1);
   }
 
+  // Normalise once and reuse everywhere below, so the folders, their contents,
+  // and the config file can never disagree about what the chosen paths are.
+  const blogDir = toDir(options.blogPath);
+  const adminDir = toDir(options.adminPath);
+  const apiDir = toDir(options.apiPath);
+  const blogUrl = toUrl(options.blogPath);
+  const adminUrl = toUrl(options.adminPath);
+  const apiUrl = toUrl(options.apiPath);
+
+  // Reject degenerate paths before writing anything. An empty/root path would
+  // collide with the host app's own app/page.tsx, and two options resolving to
+  // the same directory would silently collapse one tree onto the other (the
+  // "already exists" skip guard below would then drop the second tree with a
+  // single easy-to-miss console line).
+  const named: [string, string][] = [
+    ['--blog-path', blogDir],
+    ['--admin-path', adminDir],
+    ['--api-path', apiDir],
+  ];
+
+  const rootPaths = named.filter(([, dir]) => dir === '');
+  if (rootPaths.length > 0) {
+    const flags = rootPaths.map(([flag]) => flag).join(' and ');
+    console.error(
+      `Error: ${flags} resolve${rootPaths.length === 1 ? 's' : ''} to the site root ('/'). Choose a non-root path, e.g. '/blog'.`
+    );
+    process.exit(1);
+  }
+
+  for (let i = 0; i < named.length; i++) {
+    for (let j = i + 1; j < named.length; j++) {
+      if (named[i][1] === named[j][1]) {
+        console.error(
+          `Error: ${named[i][0]} and ${named[j][0]} both resolve to 'app/${named[i][1]}/'. Choose distinct paths.`
+        );
+        process.exit(1);
+      }
+    }
+  }
+
   // Warn when a previous init used different paths — the old tree is left orphaned.
   const knownDefaults = ['blog', 'admin/blog', 'api/blog'];
-  const chosen = [options.blogPath, options.adminPath, options.apiPath].map((p) =>
-    p.replace(/^\/+/, '').replace(/\/+$/, '')
-  );
+  const chosen = [blogDir, adminDir, apiDir];
   for (const [i, def] of knownDefaults.entries()) {
     if (chosen[i] !== def && fs.existsSync(path.join(appDir, def))) {
       console.log(`  ⚠ Found an existing app/${def}/ from a previous init.`);
@@ -79,9 +117,9 @@ export async function init(options: InitOptions) {
       `import { defineConfig } from 'next-blogpanel';
 
 export default defineConfig({
-  basePath: '${options.blogPath}',
-  adminPath: '${options.adminPath}',
-  apiPath: '${options.apiPath}',
+  basePath: '${blogUrl}',
+  adminPath: '${adminUrl}',
+  apiPath: '${apiUrl}',
   auth: {
     strategy: 'api-key',
   },
@@ -125,6 +163,6 @@ BLOGPANEL_SITE_NAME="Your Site Name"
   console.log('');
   console.log('  1. Copy .env.local.example to .env.local and fill in your values');
   console.log('  2. Run: npm run dev');
-  console.log(`  3. Visit: http://localhost:3000${options.adminPath}`);
+  console.log(`  3. Visit: http://localhost:3000${adminUrl}`);
   console.log('');
 }
