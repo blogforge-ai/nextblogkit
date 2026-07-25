@@ -185,3 +185,44 @@ export function getStorageProvider(): StorageProvider {
 
   return isR2Configured() ? new R2StorageProvider() : new GridFSStorageProvider();
 }
+
+/**
+ * Resolves the provider a specific object was stored under, by name — not by
+ * whatever backend happens to be configured right now.
+ *
+ * `getStorageProvider()` answers "what should new uploads use today?", which
+ * can diverge from "what actually holds this particular object?" once a
+ * deployment switches backends (e.g. GridFS -> R2). `generateKey()` produces
+ * identically-shaped keys on every provider, so asking the wrong one to
+ * delete a key doesn't error — it just finds nothing and returns cleanly,
+ * silently orphaning the real object. Callers that know which backend a
+ * document was written under (`Media.provider`) must use this instead.
+ */
+export function getStorageProviderByName(name: 'gridfs' | 'r2'): StorageProvider {
+  return name === 'r2' ? new R2StorageProvider() : new GridFSStorageProvider();
+}
+
+/**
+ * Best-effort cleanup of storage objects after a failure elsewhere in the
+ * upload pipeline (a derivative failed after the original landed, or a DB
+ * write failed after every object uploaded successfully). Never throws — a
+ * failed cleanup is logged with enough detail for manual recovery, never
+ * allowed to mask the error that triggered the rollback.
+ */
+export async function rollbackUploads(
+  storage: StorageProvider,
+  keys: string[],
+  context: string
+): Promise<void> {
+  await Promise.allSettled(
+    keys.map((key) =>
+      storage.delete(key).catch((cleanupError) => {
+        console.error(
+          `[blogpanel] Failed to clean up orphaned upload after ${context} ` +
+            `(provider=${storage.name}, key=${key}):`,
+          cleanupError
+        );
+      })
+    )
+  );
+}

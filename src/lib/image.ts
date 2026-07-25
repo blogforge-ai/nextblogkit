@@ -1,4 +1,5 @@
 import type { StorageProvider, MediaUploadResult } from './storage';
+import { rollbackUploads } from './storage';
 import { getConfig } from './config';
 
 export interface ProcessedImage {
@@ -6,6 +7,13 @@ export interface ProcessedImage {
   width: number;
   height: number;
   format: string;
+  /**
+   * Every storage key this call wrote — the original plus every responsive
+   * derivative and the thumbnail. A caller that persists a reference
+   * afterward (e.g. createMedia) and then fails must roll all of these back,
+   * since none of them would otherwise be reachable through the UI.
+   */
+  uploadedKeys: string[];
 }
 
 const RESPONSIVE_SIZES = [640, 768, 1024, 1280, 1920];
@@ -60,7 +68,13 @@ export async function processImage(
   } catch {
     // sharp not available — upload raw file
     const result = await storage.upload(file, filename, getMimeType(filename));
-    return { original: result, width: 0, height: 0, format: getExtension(filename) };
+    return {
+      original: result,
+      width: 0,
+      height: 0,
+      format: getExtension(filename),
+      uploadedKeys: [result.key],
+    };
   }
 
   const image = sharp(file);
@@ -91,15 +105,11 @@ export async function processImage(
   // thumbnail), which is worse: it ships silently to the media library and to
   // any post that references it, whereas atomic failure just asks the user to
   // retry the upload.
+  let derivativeKeys: string[];
   try {
-    await generateResponsiveSizes(file, webpFilename, storage, metadata.width || 0);
+    derivativeKeys = await generateResponsiveSizes(file, webpFilename, storage, metadata.width || 0);
   } catch (error) {
-    await storage.delete(original.key).catch((cleanupError) => {
-      console.error(
-        '[blogpanel] Failed to clean up orphaned upload after derivative generation failed:',
-        cleanupError
-      );
-    });
+    await rollbackUploads(storage, [original.key], 'derivative generation failed');
     throw error;
   }
 
@@ -108,6 +118,7 @@ export async function processImage(
     width: metadata.width || 0,
     height: metadata.height || 0,
     format: 'webp',
+    uploadedKeys: [original.key, ...derivativeKeys],
   };
 }
 
@@ -116,7 +127,7 @@ async function generateResponsiveSizes(
   filename: string,
   storage: StorageProvider,
   originalWidth: number
-): Promise<void> {
+): Promise<string[]> {
   const sharp = (await import('sharp')).default;
 
   const sizes = RESPONSIVE_SIZES.filter((s) => s < originalWidth);
@@ -151,9 +162,15 @@ async function generateResponsiveSizes(
       (r): r is PromiseFulfilledResult<MediaUploadResult> => r.status === 'fulfilled'
     );
     // Best-effort: undo whichever derivatives did land before the failure.
-    await Promise.allSettled(succeeded.map((r) => storage.delete(r.value.key)));
+    await rollbackUploads(
+      storage,
+      succeeded.map((r) => r.value.key),
+      'derivative generation failed'
+    );
     throw failures[0].reason;
   }
+
+  return (results as PromiseFulfilledResult<MediaUploadResult>[]).map((r) => r.value.key);
 }
 
 function getMimeType(filename: string): string {

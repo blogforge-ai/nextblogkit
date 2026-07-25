@@ -1,5 +1,5 @@
 import { createMedia, deleteMedia, listMedia } from '../lib/db';
-import { getStorageProvider } from '../lib/storage';
+import { getStorageProvider, getStorageProviderByName, rollbackUploads } from '../lib/storage';
 import { processImage, ImageTooLargeError } from '../lib/image';
 import { getConfig } from '../lib/config';
 import {
@@ -88,6 +88,7 @@ export async function POST(request: Request) {
     let uploadResult;
     let width: number | undefined;
     let height: number | undefined;
+    let uploadedKeys: string[];
 
     if (isImage) {
       try {
@@ -95,6 +96,7 @@ export async function POST(request: Request) {
         uploadResult = processed.original;
         width = processed.width;
         height = processed.height;
+        uploadedKeys = processed.uploadedKeys;
       } catch (error) {
         if (error instanceof ImageTooLargeError) {
           return jsonError(
@@ -108,22 +110,32 @@ export async function POST(request: Request) {
       }
     } else {
       uploadResult = await storage.upload(buffer, file.name, file.type);
+      uploadedKeys = [uploadResult.key];
     }
 
-    const media = await createMedia({
-      filename: uploadResult.key.split('/').pop() || file.name,
-      originalName: file.name,
-      mimeType: uploadResult.contentType,
-      size: uploadResult.size,
-      width,
-      height,
-      storageKey: uploadResult.key,
-      provider: storage.name,
-      url: uploadResult.url,
-      alt: (formData.get('alt') as string) || '',
-      caption: (formData.get('caption') as string) || '',
-      createdAt: new Date(),
-    });
+    let media;
+    try {
+      media = await createMedia({
+        filename: uploadResult.key.split('/').pop() || file.name,
+        originalName: file.name,
+        mimeType: uploadResult.contentType,
+        size: uploadResult.size,
+        width,
+        height,
+        storageKey: uploadResult.key,
+        provider: storage.name,
+        url: uploadResult.url,
+        alt: (formData.get('alt') as string) || '',
+        caption: (formData.get('caption') as string) || '',
+        createdAt: new Date(),
+      });
+    } catch (error) {
+      // Every object above already landed in storage; without this, a failed
+      // DB write leaves them orphaned exactly like an unhandled derivative
+      // failure would — nothing will ever reference them again.
+      await rollbackUploads(storage, uploadedKeys, 'createMedia failed after upload');
+      throw error;
+    }
 
     return jsonSuccess(media, undefined, 201);
   } catch (error) {
@@ -144,10 +156,26 @@ export async function DELETE(request: Request) {
     const media = await deleteMedia(id);
     if (!media) return jsonError('NOT_FOUND', 'Media not found', 404);
 
-    // Delete from whichever backend holds it
-    const storage = getStorageProvider();
+    // Delete from whichever backend actually holds it — not whichever backend
+    // is currently configured. Those can diverge after a storage migration
+    // (e.g. GridFS -> R2), and generateKey() produces identically-shaped keys
+    // on every provider, so asking the wrong one to delete a key "succeeds"
+    // by silently finding nothing. `provider` is absent only on documents
+    // that predate the field and somehow escaped migration.
+    const storage = media.provider
+      ? getStorageProviderByName(media.provider)
+      : getStorageProvider();
+
     await storage.delete(media.storageKey).catch((err) => {
-      console.error('[blogpanel] Failed to delete stored object:', err);
+      // The DB row is already gone by this point, so a failure here leaves
+      // the object permanently unreachable through the UI — log enough detail
+      // (which provider, which key) for an operator to clean it up by hand
+      // rather than letting this disappear into a generic message.
+      console.error(
+        `[blogpanel] Failed to delete stored object (provider=${media.provider ?? 'unknown'}, ` +
+          `key=${media.storageKey}):`,
+        err
+      );
     });
 
     return jsonSuccess({ deleted: true });
