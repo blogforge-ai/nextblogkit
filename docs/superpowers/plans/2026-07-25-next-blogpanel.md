@@ -15,7 +15,8 @@
 - Package name is `next-blogpanel`. Version is `1.0.0`.
 - Env prefix is `BLOGPANEL_` — **never** `NEXT_BLOGPANEL_` (avoids adjacency to Next.js's client-exposing `NEXT_PUBLIC_` convention).
 - CSS class and variable prefix is `nbp-` / `--nbp-`.
-- **MongoDB collection names keep the `nbk_` prefix: `nbk_posts`, `nbk_categories`, `nbk_media`, `nbk_api_tokens`.** These are live user data, not brand surface. Renaming them orphans every existing install's content. A blanket `nbk` find-and-replace WILL break this — see Task 2.
+- **MongoDB collection names keep the `nbk_` prefix: `nbk_posts`, `nbk_categories`, `nbk_media`, `nbk_api_tokens`, `nbk_settings`.** These are live user data, not brand surface. Renaming them orphans every existing install's content. A blanket `nbk` find-and-replace WILL break this — see Task 2. (`nbk_settings` at `db.ts:344,361` was missed in the first draft of this constraint and survived Task 2 only because the replacement rules target `nbk-` with a hyphen. Any future rule touching `nbk_` must account for all five.)
+- **Issued API tokens keep the `nbk_` prefix** (`db.ts:381`, documented at `SettingsPage.tsx:264`). Changing the generator would not invalidate existing tokens — validation is hash-based — but the prefix is user-visible credential surface and is deliberately out of scope for 1.0.0. Recorded as a known brand leak, not a defect.
 - Public component names (`BlogCard`, `BlogPostPage`, `BlogListPage`, …) are unchanged. They describe blogs, not the brand.
 - Default paths stay singular: `basePath: '/blog'`, `adminPath: '/admin/blog'`, `apiPath: '/api/blog'`.
 - `editor.maxImageSize` = 2MB governs the **stored** result, enforced by compression. `editor.maxUploadSize` = 10MB governs **ingest**, enforced by rejection. Never swap these.
