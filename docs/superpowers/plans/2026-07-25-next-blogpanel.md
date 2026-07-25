@@ -1155,10 +1155,16 @@ Import `getDb` and `ensureIndexes` from `../lib/db`. The `$unset` aggregation st
 Run: `pnpm vitest run tests/cli/migrate.test.ts`
 Expected: PASS, 4 tests.
 
-- [ ] **Step 7: Typecheck**
+- [ ] **Step 7: Typecheck — and expect it to fail**
 
 Run: `pnpm typecheck`
-Expected: errors in `src/api/media.ts` referencing `r2Key` — **this is expected**, Task 9 fixes them. Note them and continue.
+Expected: exactly two errors, both in `src/api/media.ts` (lines 102 and 130), referencing `r2Key`. **This is the planned intermediate state**; Task 9 fixes them.
+
+`pnpm build` fails here too, and for the same reason: `tsup.config.ts` sets `dts: true` and declares `api/media` as an entry point, so the declaration build type-checks that file and reports the identical two errors. Both commands stay red from the end of this task until Task 9 Step 7 clears them.
+
+Errors in any file other than `src/api/media.ts` mean the rename reached somewhere unintended — stop and investigate rather than continuing.
+
+`pnpm test` must still pass throughout (22/22), because vitest transpiles without type-checking.
 
 - [ ] **Step 8: Commit**
 
@@ -1757,4 +1763,4 @@ npm deprecate nextblogkit "Renamed to next-blogpanel. See https://github.com/but
 
 **Type consistency:** `storageKey` and `provider` are named identically in Tasks 7 and 9. `getStorageProvider`, `GridFSStorageProvider`, `GRIDFS_BUCKET`, `generateKey` are defined in Task 5 and consumed with the same names in Tasks 6 and 9. `compressToLimit` and `ImageTooLargeError` are defined in Task 8 and consumed in Task 9. `getAdminPath`/`setAdminPath`/`getApiBase` are defined in Task 4 Steps 1–2 and consumed in Steps 4–6. `processImage`'s `storage` parameter widens to `StorageProvider` in Task 8, matching what Task 9 passes from `getStorageProvider()`.
 
-**Sequencing note:** Task 7 deliberately leaves `pnpm typecheck` failing on `src/api/media.ts` (it still references `r2Key`), and Task 9 Step 7 clears it. This is flagged in both tasks so a reviewer does not treat it as a defect.
+**Sequencing note:** Task 7 deliberately leaves both `pnpm typecheck` AND `pnpm build` failing on `src/api/media.ts` (it still references `r2Key`), and Task 9 Step 7 clears both. Build fails alongside typecheck because `tsup.config.ts` sets `dts: true` with `api/media` as a declared entry, so the declaration build type-checks that file. `pnpm test` stays green throughout, since vitest transpiles without type-checking. This is flagged in both tasks so a reviewer does not treat it as a defect.
