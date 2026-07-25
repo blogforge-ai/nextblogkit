@@ -205,10 +205,19 @@ export async function DELETE(request: Request) {
         : getStorageProvider();
     } catch (error) {
       if (error instanceof StorageProviderNotRegisteredError) {
+        // Attribute the unresolvable name to where it actually came from. On
+        // the legacy path the document has no `provider`, so the throw
+        // originates in getStorageProvider() reading BLOGPANEL_STORAGE — not
+        // from the document — and saying "the document records it" would send
+        // an operator looking for a field that is not there.
+        const source = existing.provider
+          ? `media ${id} records provider='${error.providerName}'`
+          : `media ${id} predates the provider field, so the backend came from ` +
+            `BLOGPANEL_STORAGE, which names '${error.providerName}'`;
+
         console.error(
-          `[blogpanel] DELETE /media refused: media ${id} records provider=` +
-            `'${error.providerName}', which is not registered in this runtime ` +
-            `(key=${existing.storageKey}). The database record was left intact.`,
+          `[blogpanel] DELETE /media refused: ${source}, which is not registered in ` +
+            `this runtime (key=${existing.storageKey}). The database record was left intact.`,
           error
         );
         return jsonError('STORAGE_PROVIDER_NOT_REGISTERED', error.message, 500);

@@ -456,6 +456,48 @@ describe('a registered third-party provider, end to end', () => {
     await gridfs.delete(decoy.key);
   });
 
+  it('blames BLOGPANEL_STORAGE, not the document, when a legacy row has no provider field', async () => {
+    // On this path the document predates `provider`, so the throw originates
+    // in getStorageProvider() reading BLOGPANEL_STORAGE. Logging "the document
+    // records it" would send an operator looking for a field that is not there.
+    const media = await db.createMedia({
+      filename: 'legacy.webp',
+      originalName: 'legacy.jpg',
+      mimeType: 'image/webp',
+      size: 55,
+      storageKey: 'media/2020/01/deadbeef-legacy.webp',
+      // @ts-expect-error simulating a document that predates the `provider` field
+      provider: undefined,
+      url: 'https://cdn.example.test/media/2020/01/deadbeef-legacy.webp',
+      alt: '',
+      caption: '',
+      createdAt: new Date(),
+    });
+
+    process.env.BLOGPANEL_STORAGE = 'never-registered';
+    resetEnvCache();
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const response = await DELETE(
+      authedRequest(`http://localhost/api/blog/media?id=${media._id.toString()}`, {
+        method: 'DELETE',
+      })
+    );
+
+    expect(response.status).toBe(500);
+    expect((await response.json()).error.code).toBe('STORAGE_PROVIDER_NOT_REGISTERED');
+
+    const logged = errorSpy.mock.calls.find(
+      ([message]) => typeof message === 'string' && message.includes('DELETE /media refused')
+    );
+    expect(logged).toBeDefined();
+    expect(logged![0]).toContain('BLOGPANEL_STORAGE');
+    expect(logged![0]).toContain('predates the provider field');
+    expect(logged![0]).not.toContain('records provider=');
+
+    errorSpy.mockRestore();
+  });
+
   it('refuses the upload when BLOGPANEL_STORAGE names an unregistered provider', async () => {
     process.env.BLOGPANEL_STORAGE = 'never-registered';
     resetEnvCache();

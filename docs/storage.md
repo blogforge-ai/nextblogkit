@@ -338,4 +338,8 @@ Two places surface it:
 
 The usual causes are a typo in `BLOGPANEL_STORAGE`, a provider dropped from the setup module while documents still name it, or a renamed provider.
 
-Note that `next-blogpanel health` runs as its own process and never loads your app's setup module, so it reports a custom provider as unresolvable. That is expected, and the command says so.
+### `next-blogpanel health` and custom providers
+
+The CLI runs as its own process and never loads your app's setup module, so it can never resolve a custom provider — by construction, not by failure. It reports that as a `⚠` and **leaves the exit code alone**, so a deploy gate or CI step branching on `next-blogpanel health` does not break on a healthy install. If the database already holds objects under that name, it says so too, since that is proof your app registered the provider successfully.
+
+It still fails (`✗`, exit 1) when the name looks like a *misspelling* of one that exists — of a built-in, or of a provider your stored media documents name — and tells you what you probably meant. A name that resembles nothing and has stored nothing yet is treated as a legitimate new provider and warns rather than fails; if it really is wrong, the server refuses the first upload with `STORAGE_PROVIDER_NOT_REGISTERED`.
