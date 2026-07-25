@@ -23,6 +23,7 @@ export default defineConfig([
       'lib/index': 'src/lib/index.ts',
       'api/posts': 'src/api/posts.ts',
       'api/media': 'src/api/media.ts',
+      'api/media-file': 'src/api/media-file.ts',
       'api/categories': 'src/api/categories.ts',
       'api/settings': 'src/api/settings.ts',
       'api/tokens': 'src/api/tokens.ts',

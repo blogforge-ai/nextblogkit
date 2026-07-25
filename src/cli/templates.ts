@@ -411,6 +411,11 @@ export default function AdminSettings() {
 `,
     },
     {
+      path: `${apiDir}/media/file/[...key]/route.ts`,
+      content: `export { GET } from 'next-blogpanel/api/media-file';
+`,
+    },
+    {
       path: `${apiDir}/categories/route.ts`,
       content: `export { GET, POST, PUT, DELETE } from 'next-blogpanel/api/categories';
 `,

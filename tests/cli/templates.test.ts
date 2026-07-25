@@ -47,6 +47,11 @@ describe('getTemplates', () => {
     expect(paths).toContain('api/writing/posts/route.ts');
   });
 
+  it('scaffolds the public media file route under the configured api path', () => {
+    const paths = getTemplates(CUSTOM).map((t) => t.path);
+    expect(paths).toContain('api/blogs/media/file/[...key]/route.ts');
+  });
+
   it('collapses the blog and admin trees onto each other when both paths normalise to the site root', () => {
     // Pinning the underlying invariant: getTemplates itself has no guard against
     // this, so it silently produces duplicate paths. init.ts is responsible for
