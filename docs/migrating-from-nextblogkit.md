@@ -39,13 +39,55 @@ git mv nextblogkit.config.ts next-blogpanel.config.ts
 
 # 5. Migrate the media schema — this one is NOT scriptable from your side
 npx next-blogpanel migrate
+
+# 6. Generate and wire up the new runtime config module — READ THIS ONE
+npx next-blogpanel init
+# then add one import line to each of your existing scaffolded files — see
+# "Wire up the runtime config module" below. Skipping this breaks every
+# image upload.
 ```
 
-Step 2 rewrites imports, style imports, class names, custom properties and type annotations in one pass. Run it on a clean working tree so `git diff` shows you exactly what moved. Step 4 is manual because `.env.local` is not in git.
+Step 2 rewrites imports, style imports, class names, custom properties and type annotations in one pass. Run it on a clean working tree so `git diff` shows you exactly what moved. Step 4 is manual because `.env.local` is not in git. Step 6 is new in 1.0 and is covered in detail immediately below — it is not optional, even if you are keeping the default paths and would otherwise have no reason to run `init` again.
 
-## Three things the script cannot do
+## Four things the script cannot do
 
-### 1. The media schema migration
+### 1. Wire up the runtime config module
+
+**This is the step most likely to break your upgrade. Read it even if you skim everything else.**
+
+1.0 loads `next-blogpanel.config.ts` at runtime through a generated module, `app/next-blogpanel.setup.ts`, that `npx next-blogpanel init` writes next to your app directory and imports from the top of every file it scaffolds. 0.7.x had no such module — your config file existed on disk, but nothing ever imported it, so nothing read it at request time.
+
+Run `init` once as part of this migration, even if you are keeping the default paths and have no other reason to re-scaffold:
+
+```bash
+npx next-blogpanel init
+```
+
+`init` never overwrites a file that already exists (see "Custom paths need a fresh `init`" below) — and on a 0.7.x upgrade, every route, layout and page it would otherwise scaffold already exists in your tree. So `init` writes the one genuinely new file, `app/next-blogpanel.setup.ts`, and then skips every one of your existing files without touching them. **None of them ends up importing the new module.** `init` now detects this and prints a warning naming every file it skipped, right at the end of the run where you'll actually see it — but the fix still has to be done by hand.
+
+Add the import yourself, once, to the top of each file. The exact specifier depends on how deep the file sits under `app/` — count one `../` for each directory level between the file and your app directory:
+
+```typescript
+// app/blog/page.tsx
+import '../next-blogpanel.setup';
+
+// app/blog/[slug]/page.tsx
+import '../../next-blogpanel.setup';
+
+// app/api/blog/media/route.ts
+import '../../../next-blogpanel.setup';
+
+// app/api/blog/media/file/[...key]/route.ts
+import '../../../../../next-blogpanel.setup';
+```
+
+Add it to every file `init` would have scaffolded fresh: `blog/layout.tsx`, `blog/page.tsx`, `blog/[slug]/page.tsx`, `blog/category/[slug]/page.tsx`; every file under `admin/blog/` (`layout.tsx`, `page.tsx`, `posts/page.tsx`, `new/page.tsx`, `[id]/edit/page.tsx`, `media/page.tsx`, `categories/page.tsx`, `settings/page.tsx`); and every route under `api/blog/` (`posts`, `media`, `media/file/[...key]`, `categories`, `settings`, `tokens`, `sitemap.xml`, `rss.xml`). If you used custom paths, substitute them — `init`'s warning lists your actual file paths, not these defaults.
+
+`setConfig()` installs the config into a process-wide slot, so in practice one import is often enough to cover requests handled by the same server process — Next.js preloads route entries at start, and whichever one runs first installs it for all the others. But you do not control which route that is, so treat that as a safety net, not a plan: add the import everywhere the list above says to.
+
+Skip this and every GridFS upload fails loudly with `CONFIG_NOT_INSTALLED` rather than silently writing a URL that might be wrong — including for [the no-R2 cohort below](#storage-after-the-upgrade), who are relying on this migration to get working image storage for the first time.
+
+### 2. The media schema migration
 
 `npx next-blogpanel migrate` renames `r2Key` to `storageKey` on every media document and backfills `provider: 'r2'`, because everything stored before 1.0 was in R2 by definition. It also drops the superseded `r2Key_1` index and rebuilds the index set.
 
@@ -53,7 +95,7 @@ This is not optional. Without it the media library cannot resolve stored files, 
 
 It is idempotent — it counts documents still carrying `r2Key` and does nothing when there are none, so re-running it is safe and is exactly what you want after a partial failure.
 
-### 2. Custom paths need a fresh `init`
+### 3. Custom paths need a fresh `init`
 
 If you passed `--blog-path`, `--admin-path` or `--api-path` to `nextblogkit init`, those flags were accepted and then ignored: you got `app/blog/`, `app/admin/blog/` and `app/api/blog/` regardless, and fixed it up by hand. In 1.0 the flags drive the scaffolded folder names, the props inside the generated files, and `next-blogpanel.config.ts`.
 
@@ -76,7 +118,7 @@ export { GET } from 'next-blogpanel/api/media-file';
 
 Without it, GridFS-stored images have no URL to be served from.
 
-### 3. Everyone re-enters their API key once
+### 4. Everyone re-enters their API key once
 
 The admin panel's `sessionStorage` key changed from `nbk_api_key` to `blogpanel_api_key`. The old value is not read and not migrated, so the first visit after upgrading shows the login prompt again. Enter `BLOGPANEL_API_KEY` and it is remembered for the session as before.
 
@@ -92,7 +134,7 @@ Issued API tokens also keep their `nbk_` prefix. Tokens are stored as SHA-256 ha
 
 If you were running R2, nothing changes. Keep the five variables — renamed to `BLOGPANEL_R2_*` — and R2 stays the backend. Existing media documents are marked `provider: 'r2'` by the migration, so their files are found and deleted correctly.
 
-If you were running without R2, you now have real image storage for the first time. The blob-URL placeholder that the 0.7.x editor fell back to is no longer the practical outcome of an unconfigured install: GridFS is the default backend and it needs no configuration. Uploads persist.
+If you were running without R2, you now have real image storage for the first time. The blob-URL placeholder that the 0.7.x editor fell back to is no longer the practical outcome of an unconfigured install: GridFS is the default backend and it needs no configuration. Uploads persist — **but only once the runtime config module is wired up.** This is the cohort [step 1 above](#1-wire-up-the-runtime-config-module) matters most for: skip it, and every one of these newly-working uploads fails with `CONFIG_NOT_INSTALLED` instead of silently writing a bad URL.
 
 To move from R2 to GridFS, set `BLOGPANEL_STORAGE=gridfs`. New uploads go to MongoDB while old ones stay in R2 and remain reachable — each document remembers its own provider. The package does not copy existing objects across.
 

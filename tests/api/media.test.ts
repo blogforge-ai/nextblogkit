@@ -3,7 +3,9 @@ import sharp from 'sharp';
 import { DELETE, POST } from '../../src/api/media';
 import * as db from '../../src/lib/db';
 import { GridFSStorageProvider } from '../../src/lib/storage';
-import { resetEnvCache } from '../../src/lib/config';
+import { resetEnvCache, resetConfig, setConfig } from '../../src/lib/config';
+
+const SCAFFOLDED = { basePath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog' };
 
 // Wraps the real createMedia so every test gets normal behaviour by default;
 // individual tests can override a single call with mockRejectedValueOnce /
@@ -290,5 +292,39 @@ describe('POST /api/blog/media — rolls back uploads when createMedia fails', (
     // At least the original was uploaded and kept (no rollback fired).
     const after = await gridfs.list();
     expect(after.length).toBeGreaterThan(before.length);
+  });
+});
+
+describe('POST /api/blog/media — no config installed in this server runtime', () => {
+  // finding 6: the route used to detect this case by
+  // `error.message.startsWith('Next BlogPanel:')`. Matched on the
+  // ConfigNotInstalledError class now, end to end through the route handler,
+  // so this test would still pass even if the message wording changed.
+  afterEach(() => {
+    resetConfig();
+    setConfig(SCAFFOLDED);
+  });
+
+  it('passes the CONFIG_NOT_INSTALLED error code and message through to the client', async () => {
+    resetConfig();
+
+    const formData = new FormData();
+    formData.append('file', await jpegFile());
+
+    const request = authedRequest('http://localhost/api/blog/media', {
+      method: 'POST',
+      body: formData,
+    });
+    const response = await POST(request);
+
+    expect(response.status).toBe(500);
+    const body = await response.json();
+    expect(body).toEqual({
+      success: false,
+      error: {
+        code: 'CONFIG_NOT_INSTALLED',
+        message: expect.stringContaining('no configuration has been installed'),
+      },
+    });
   });
 });

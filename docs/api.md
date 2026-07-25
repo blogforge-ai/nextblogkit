@@ -120,6 +120,7 @@ Upload error codes:
 | `INVALID_TYPE` | 400 | MIME type outside jpeg/png/gif/webp/svg+xml/avif |
 | `FILE_TOO_LARGE` | 413 | Over `editor.maxUploadSize` (10MB), or an SVG over `editor.maxImageSize` (2MB) |
 | `IMAGE_TOO_LARGE` | 422 | Compression could not reach `editor.maxImageSize` |
+| `CONFIG_NOT_INSTALLED` | 500 | No config installed in this server runtime — see [configuration.md](configuration.md#getting-the-config-to-the-server) |
 
 See [storage.md](storage.md) for what happens between accepting a file and storing it.
 
@@ -179,7 +180,7 @@ Both are generated from published posts and categories, both are public, and bot
 
 ```typescript
 // Root — config, database helpers, SEO, types
-import { defineConfig, setConfig, isConfigInstalled, getConfig, getEnvConfig, getBlogConfig } from 'next-blogpanel';
+import { defineConfig, setConfig, isConfigInstalled, getConfig, getEnvConfig, getBlogConfig, ConfigNotInstalledError } from 'next-blogpanel';
 import { getDb, getCollection, ensureIndexes } from 'next-blogpanel';
 import { createPost, updatePost, deletePost, getPostBySlug, getPostById, listPosts } from 'next-blogpanel';
 import { createCategory, updateCategory, deleteCategory, listCategories, getCategoryBySlug } from 'next-blogpanel';

@@ -1,16 +1,25 @@
 import fs from 'fs';
 import path from 'path';
-import { getTemplates, getEnvExample, toDir, toUrl } from './templates';
+import { getTemplates, getEnvExample, toDir, toUrl, SETUP_MODULE } from './templates';
+
+const SETUP_TEMPLATE_PATH = `${SETUP_MODULE}.ts`;
 
 interface InitOptions {
   blogPath: string;
   adminPath: string;
   apiPath: string;
   example?: boolean;
+  /**
+   * Overrides `process.cwd()`. Not exposed as a CLI flag — Commander never
+   * sets it, so real invocations are unaffected — it exists so tests can
+   * point `init` at a scratch project directory without `process.chdir()`,
+   * which vitest's default worker-thread pool does not support.
+   */
+  cwd?: string;
 }
 
 export async function init(options: InitOptions) {
-  const cwd = process.cwd();
+  const cwd = options.cwd || process.cwd();
 
   // Verify this is a Next.js project
   const packageJsonPath = path.join(cwd, 'package.json');
@@ -97,6 +106,15 @@ export async function init(options: InitOptions) {
     configImport: usesSrcDir ? '../../next-blogpanel.config' : '../next-blogpanel.config',
   });
 
+  // Tracked so the "config never reaches your existing files" warning at the
+  // end of this function can name exactly what happened: the setup module is
+  // new (nothing before 1.0 imported the user's config at runtime), so on an
+  // upgrade where every scaffolded file already exists, this loop writes the
+  // setup module and then skips every single file that would otherwise have
+  // imported it — leaving nothing to install the config at all.
+  let setupModuleWritten = false;
+  const skippedFiles: string[] = [];
+
   for (const template of templates) {
     const filePath = path.join(appDir, template.path);
     const dir = path.dirname(filePath);
@@ -107,11 +125,17 @@ export async function init(options: InitOptions) {
 
     if (fs.existsSync(filePath)) {
       console.log(`  ⚠ Skipping ${template.path} (already exists)`);
+      if (template.path !== SETUP_TEMPLATE_PATH) {
+        skippedFiles.push(template.path);
+      }
       continue;
     }
 
     fs.writeFileSync(filePath, template.content);
     console.log(`  ✓ ${template.path}`);
+    if (template.path === SETUP_TEMPLATE_PATH) {
+      setupModuleWritten = true;
+    }
   }
 
   // Create config file
@@ -148,4 +172,29 @@ export default defineConfig({
   console.log('  2. Run: npm run dev');
   console.log(`  3. Visit: http://localhost:3000${adminUrl}`);
   console.log('');
+
+  // Printed last, not interleaved with the per-file lines above, because a
+  // 20-file scaffold run buries anything printed mid-loop. This is the
+  // upgrade hazard that blocks a 0.7.x -> 1.0 migration if missed: the setup
+  // module is what hands next-blogpanel.config.ts to the server at runtime,
+  // and it was freshly created just now — but every file that would import
+  // it already existed and was left untouched, so nothing installs the
+  // config. Every GridFS upload will fail with CONFIG_NOT_INSTALLED until the
+  // import is added by hand.
+  if (setupModuleWritten && skippedFiles.length > 0) {
+    console.log(`  ⚠ IMPORTANT: ${SETUP_TEMPLATE_PATH} was created, but ${skippedFiles.length} existing file${skippedFiles.length === 1 ? '' : 's'} that would import it ${skippedFiles.length === 1 ? 'was' : 'were'} left untouched:`);
+    console.log('');
+    for (const file of skippedFiles) {
+      console.log(`      - ${file}`);
+    }
+    console.log('');
+    console.log(`    None of them installs your next-blogpanel.config.ts at runtime, so every`);
+    console.log(`    GridFS media upload will fail with CONFIG_NOT_INSTALLED instead of writing`);
+    console.log(`    a URL — add this import to the top of each file above:`);
+    console.log('');
+    console.log(`      import '<relative path to app dir>/${SETUP_MODULE}';`);
+    console.log('');
+    console.log('    See docs/migrating-from-nextblogkit.md for the exact import line per file.');
+    console.log('');
+  }
 }

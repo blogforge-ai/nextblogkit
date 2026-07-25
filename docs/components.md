@@ -2,7 +2,7 @@
 
 Three groups: two page-level components that render a whole route, eleven atomic components for building your own layout, and the admin panel.
 
-All of them are client components. Every one accepts a `className` that is appended to its root element.
+Most of them are client components; a handful — `BlogCard`, `Pagination`, `AuthorCard`, `BreadcrumbNav`, `CategoryList`, and both page-level components (`BlogListPage`, `BlogPostPage`) — have no `'use client'` directive of their own and render fine from either a Server or Client Component tree. Every one accepts a `className` that is appended to its root element.
 
 ## Page-level components
 
@@ -31,7 +31,7 @@ Renders a full post: breadcrumbs, header, cover image, body, table of contents, 
 | `className` | string | `''` | |
 | `slots` | `BlogPostSlots` | — | |
 
-Pass `siteUrl` if you want the emitted JSON-LD to be valid for crawlers. This is a client component, so it cannot read `BLOGPANEL_SITE_URL` itself — server-only variables are never inlined into the browser bundle — and the default GridFS image URL is root-relative. Without `siteUrl` the `image` property is omitted rather than emitted as a path nothing can resolve, and `@id`/breadcrumb items stay relative:
+Pass `siteUrl` if you want the emitted JSON-LD to be valid for crawlers. `BlogPostPage` has no `'use client'` directive of its own — it's a Server Component — but it's exported from the same `next-blogpanel/components` barrel as client components like `BlogSearch` and `ShareButtons`, and this package doesn't control which context a consuming app renders it from. Reading `BLOGPANEL_SITE_URL` internally would break the moment it's rendered from a client module graph, since server-only variables are never inlined into the browser bundle — so it's a prop instead. The default GridFS image URL is also root-relative. Without `siteUrl` the `image` property is omitted rather than emitted as a path nothing can resolve, and `@id`/breadcrumb items stay relative:
 
 ```tsx
 <BlogPostPage post={post} basePath="/blog" siteUrl={process.env.BLOGPANEL_SITE_URL} />

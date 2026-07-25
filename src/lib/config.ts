@@ -129,20 +129,26 @@ const defaultConfig: BlogPanelConfig = {
   hooks: {},
 };
 
-function mergeConfig(userConfig?: BlogPanelUserConfig): BlogPanelConfig {
+/**
+ * Merges `userConfig` over `base`, per-key, including the nested groups.
+ *
+ * `base` is a full `BlogPanelConfig`, not necessarily `defaultConfig` — see
+ * `setConfig()` below for why that distinction matters.
+ */
+function mergeConfig(base: BlogPanelConfig, userConfig?: BlogPanelUserConfig): BlogPanelConfig {
   return {
-    ...defaultConfig,
+    ...base,
     ...userConfig,
-    editor: { ...defaultConfig.editor, ...userConfig?.editor },
-    seo: { ...defaultConfig.seo, ...userConfig?.seo },
-    auth: { ...defaultConfig.auth, ...userConfig?.auth },
-    features: { ...defaultConfig.features, ...userConfig?.features },
+    editor: { ...base.editor, ...userConfig?.editor },
+    seo: { ...base.seo, ...userConfig?.seo },
+    auth: { ...base.auth, ...userConfig?.auth },
+    features: { ...base.features, ...userConfig?.features },
     theme: {
-      ...defaultConfig.theme,
+      ...base.theme,
       ...userConfig?.theme,
-      variables: { ...defaultConfig.theme.variables, ...userConfig?.theme?.variables },
+      variables: { ...base.theme.variables, ...userConfig?.theme?.variables },
     },
-    hooks: { ...defaultConfig.hooks, ...userConfig?.hooks },
+    hooks: { ...base.hooks, ...userConfig?.hooks },
   };
 }
 
@@ -177,10 +183,35 @@ function slot(): ConfigSlot {
   const store = globalThis as unknown as Record<symbol, ConfigSlot | undefined>;
   let current = store[CONFIG_SLOT];
   if (!current) {
-    current = { installed: false, config: mergeConfig() };
+    current = { installed: false, config: mergeConfig(defaultConfig) };
     store[CONFIG_SLOT] = current;
   }
   return current;
+}
+
+/**
+ * Where "a later setConfig() call warned about a conflicting apiPath"
+ * de-duplication lives, so a warning is not re-emitted for a transition this
+ * process has already reported. Separate from CONFIG_SLOT so `resetConfig()`
+ * can drop it independently — tests reset the config between cases and
+ * should not have earlier warnings suppress a later, otherwise-identical one.
+ */
+const CONFIG_WARNED = Symbol.for('next-blogpanel.config.warned');
+
+function warnApiPathConflict(previous: string, next: string): void {
+  const store = globalThis as unknown as Record<symbol, Set<string> | undefined>;
+  const seen = (store[CONFIG_WARNED] ||= new Set<string>());
+  const key = `${previous}=>${next}`;
+  if (seen.has(key)) return;
+  seen.add(key);
+  console.warn(
+    `[blogpanel] setConfig() was called again with a different apiPath ('${next}', previously ` +
+      `'${previous}'). apiPath is baked into every GridFS media URL already written to the ` +
+      `database and into post bodies that embed those images, so this does not retroactively fix ` +
+      `or break anything already stored — but every upload from this point on will use the new ` +
+      `value. If that is not what you intended, look for more than one setConfig() call with a ` +
+      `hardcoded apiPath (for example, your own call alongside the generated next-blogpanel.setup.ts).`
+  );
 }
 
 export function defineConfig(config: BlogPanelUserConfig): BlogPanelUserConfig {
@@ -193,15 +224,39 @@ export function defineConfig(config: BlogPanelUserConfig): BlogPanelUserConfig {
  * Called by the `next-blogpanel.setup` module that `init` scaffolds, which
  * every generated route handler, layout and page imports. Calling it more
  * than once is fine and expected — each bundled copy of the setup module
- * installs the same object, and the last call wins.
+ * installs the same object, and repeating an identical call is a no-op.
  *
- * The argument is merged over the defaults, never over a previously installed
- * config, so the result never depends on how many times this ran or in what
- * order.
+ * The argument is merged over whatever is already installed: the defaults on
+ * the very first call in this process, and the previously installed config on
+ * every call after that. It is deliberately NOT always merged over the
+ * defaults — that would let a later *partial* call silently discard keys only
+ * an earlier call set. Concretely: the generated setup module installs the
+ * full config once; if application code then calls `setConfig({ theme: {...} })`
+ * on its own (`docs/configuration.md` shows exactly that pattern), merging
+ * over the defaults would reset `apiPath` back to `/api/blog` while leaving
+ * `installed` true — so `requireApiPath()` would wave the reset value
+ * straight through and persist it into GridFS media URLs. Merging over the
+ * installed config instead means a later partial call can only add or
+ * override the keys it actually mentions.
+ *
+ * A later call that explicitly sets a *different* `apiPath` than what is
+ * already installed is still honoured — this is not a lock — but it is
+ * reported with a console warning, once per distinct transition, because that
+ * value gets baked into already-persisted media URLs and post bodies.
  */
 export function setConfig(userConfig: BlogPanelUserConfig): BlogPanelConfig {
-  const merged = mergeConfig(userConfig);
   const current = slot();
+  const base = current.installed ? current.config : defaultConfig;
+
+  if (
+    current.installed &&
+    userConfig.apiPath !== undefined &&
+    userConfig.apiPath !== current.config.apiPath
+  ) {
+    warnApiPathConflict(current.config.apiPath, userConfig.apiPath);
+  }
+
+  const merged = mergeConfig(base, userConfig);
   current.config = merged;
   current.installed = true;
   return merged;
@@ -213,10 +268,35 @@ export function isConfigInstalled(): boolean {
 }
 
 export function getConfig(userConfig?: BlogPanelUserConfig): BlogPanelConfig {
-  // A caller passing overrides gets a one-off merge and does not disturb, or
-  // read, whatever is installed.
-  if (userConfig) return mergeConfig(userConfig);
+  // A caller passing overrides gets a one-off merge over the defaults and
+  // does not disturb, or read, whatever is installed.
+  if (userConfig) return mergeConfig(defaultConfig, userConfig);
   return slot().config;
+}
+
+/**
+ * Thrown by `requireApiPath()` when nothing has installed a configuration in
+ * this server runtime.
+ *
+ * A dedicated class rather than a string-matched `Error`: callers that need
+ * to tell "no config installed" apart from any other failure (e.g.
+ * `POST /media`, which passes this specific message through to the client
+ * instead of flattening it to a generic 500) should match on `instanceof`,
+ * not on `error.message.startsWith(...)`. A message-prefix check breaks the
+ * moment the wording changes for any reason — a typo fix, a translation, a
+ * clarification — and silently falls back to the generic branch instead of
+ * failing a test. `instanceof` cannot drift like that.
+ */
+export class ConfigNotInstalledError extends Error {
+  constructor(context: string) {
+    super(
+      `Next BlogPanel: no configuration has been installed in this server runtime, so ${context} cannot be resolved.\n` +
+        `  This value is built from \`apiPath\` and then stored permanently, so falling back to the default ('${defaultConfig.apiPath}') would write a URL that may never resolve.\n` +
+        `  Fix: import the setup module \`next-blogpanel init\` generated next to your app directory (app/next-blogpanel.setup.ts) from the route handler that reaches this code, or call setConfig(config) yourself before serving requests.\n` +
+        `  See docs/configuration.md — "Getting the config to the server".`
+    );
+    this.name = 'ConfigNotInstalledError';
+  }
 }
 
 /**
@@ -232,19 +312,16 @@ export function getConfig(userConfig?: BlogPanelUserConfig): BlogPanelConfig {
 export function requireApiPath(context: string): string {
   const current = slot();
   if (!current.installed) {
-    throw new Error(
-      `Next BlogPanel: no configuration has been installed in this server runtime, so ${context} cannot be resolved.\n` +
-        `  This value is built from \`apiPath\` and then stored permanently, so falling back to the default ('${defaultConfig.apiPath}') would write a URL that may never resolve.\n` +
-        `  Fix: import the setup module \`next-blogpanel init\` generated next to your app directory (app/next-blogpanel.setup.ts) from the route handler that reaches this code, or call setConfig(config) yourself before serving requests.\n` +
-        `  See docs/configuration.md — "Getting the config to the server".`
-    );
+    throw new ConfigNotInstalledError(context);
   }
   return current.config.apiPath;
 }
 
 /** Test-only: drops the installed configuration so the next read starts clean. */
 export function resetConfig(): void {
-  delete (globalThis as unknown as Record<symbol, ConfigSlot | undefined>)[CONFIG_SLOT];
+  const store = globalThis as unknown as Record<symbol, unknown>;
+  delete store[CONFIG_SLOT];
+  delete store[CONFIG_WARNED];
 }
 
 export function getBlogConfig() {

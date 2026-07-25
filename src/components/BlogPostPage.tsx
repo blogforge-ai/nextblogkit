@@ -26,9 +26,18 @@ interface BlogPostPageProps {
   basePath?: string;
   /**
    * Absolute origin of the site, e.g. `https://example.com` — the value of
-   * `BLOGPANEL_SITE_URL`. Passed as a prop because this is a client
-   * component: `BLOGPANEL_*` variables are server-only and are never inlined
-   * into the browser bundle, so the component cannot read it itself.
+   * `BLOGPANEL_SITE_URL`. Passed as a prop rather than read internally.
+   *
+   * This file has no `'use client'` directive of its own — it is a Server
+   * Component — so that alone isn't why it can't just call `getEnvConfig()`.
+   * The reason is the barrel it ships through: `BlogPostPage` is exported
+   * from `next-blogpanel/components` alongside genuine client components
+   * (`BlogSearch`, `ShareButtons`, `TableOfContents`, …), and this package
+   * does not control which context a consuming app renders it from. Reading
+   * `BLOGPANEL_SITE_URL` here would break the moment this component ends up
+   * in a client module graph, since `BLOGPANEL_*` variables are server-only
+   * and are never inlined into a browser bundle. Accepting `siteUrl` as a
+   * prop keeps the component correct regardless of where it's rendered from.
    *
    * Used to absolutise the JSON-LD URLs. The default GridFS media URL is
    * root-relative (`/api/blog/media/file/…`) and schema.org consumers fetch

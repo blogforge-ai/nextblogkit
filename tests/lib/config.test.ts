@@ -1,5 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { getConfig, setConfig, resetConfig, isConfigInstalled, requireApiPath } from '../../src/lib/config';
+import {
+  getConfig,
+  setConfig,
+  resetConfig,
+  isConfigInstalled,
+  requireApiPath,
+  ConfigNotInstalledError,
+} from '../../src/lib/config';
 
 const SCAFFOLDED = { basePath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog' };
 
@@ -36,14 +43,36 @@ describe('setConfig / getConfig', () => {
     expect(config.theme.variables['--nbp-primary']).toBe('#2563eb');
   });
 
-  it('merges each call over the defaults, never over the previous call', () => {
+  it('merges a redundant, identical call over the currently-installed config — idempotent, not a reset', () => {
     setConfig({ apiPath: '/api/articles', postsPerPage: 25 });
     setConfig({ apiPath: '/api/articles' });
 
     // The generated setup module is imported by many routes and may be
-    // evaluated more than once; the result must not depend on how often.
-    expect(getConfig().postsPerPage).toBe(10);
+    // evaluated more than once; the result must not depend on how often —
+    // and, critically, a later call that omits a key must not erase a value
+    // only an earlier call set (that used to reset postsPerPage to the
+    // default here, which is exactly finding 2: a second, unrelated
+    // setConfig() call silently discarding earlier values).
+    expect(getConfig().postsPerPage).toBe(25);
     expect(getConfig().apiPath).toBe('/api/articles');
+  });
+
+  it('a later, unrelated partial call does not discard values only an earlier call set — regression guard for finding 2', () => {
+    // This is the exact scenario the finding describes: the generated setup
+    // module installs the full config once, and application code later calls
+    // setConfig() again with something unrelated (docs/configuration.md
+    // shows this pattern). Under the old "always merge over the defaults"
+    // semantics, this second call would silently reset apiPath back to
+    // '/api/blog' while leaving `installed` true — so requireApiPath() would
+    // wave the reset value through and persist it into a GridFS media URL.
+    setConfig({ apiPath: '/api/articles', basePath: '/writing', postsPerPage: 25 });
+
+    setConfig({ theme: { darkMode: false } });
+
+    expect(getConfig().apiPath).toBe('/api/articles');
+    expect(getConfig().basePath).toBe('/writing');
+    expect(getConfig().postsPerPage).toBe(25);
+    expect(getConfig().theme.darkMode).toBe(false);
   });
 
   it('leaves the installed config alone when getConfig() is called with overrides', () => {
@@ -112,5 +141,65 @@ describe('requireApiPath', () => {
     expect(message).toContain('the URL for this GridFS upload');
     expect(message).toContain('next-blogpanel.setup');
     expect(message).toContain('setConfig');
+  });
+
+  it('throws a ConfigNotInstalledError instance, not just an Error with a matching message', () => {
+    // finding 6: src/api/media.ts used to detect this case by
+    // `error.message.startsWith('Next BlogPanel:')`, which breaks silently
+    // the moment the message wording changes. A dedicated class is matched
+    // by `instanceof` instead, which cannot drift like that.
+    expect(() => requireApiPath('a test value')).toThrowError(ConfigNotInstalledError);
+  });
+});
+
+describe('a later setConfig() call that changes apiPath', () => {
+  // finding 2: apiPath is baked into GridFS media URLs already written to
+  // the database and into the body of every post that embeds one of those
+  // images, so silently changing it out from under an already-installed
+  // config is worth surfacing — it is still honoured (this is not a lock),
+  // just not silent.
+  it('warns once, naming the previous and new value', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    setConfig({ apiPath: '/api/articles' });
+    setConfig({ apiPath: '/api/writing' });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const [message] = warn.mock.calls[0];
+    expect(message).toContain('/api/articles');
+    expect(message).toContain('/api/writing');
+    expect(getConfig().apiPath).toBe('/api/writing');
+
+    warn.mockRestore();
+  });
+
+  it('does not warn on the very first install — nothing to conflict with yet', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    setConfig({ apiPath: '/api/articles' });
+
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('does not warn on a redundant call with the identical apiPath', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    setConfig({ apiPath: '/api/articles', postsPerPage: 25 });
+    setConfig({ apiPath: '/api/articles' });
+
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('does not warn when a later call omits apiPath entirely', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    setConfig({ apiPath: '/api/articles' });
+    setConfig({ theme: { darkMode: false } });
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(getConfig().apiPath).toBe('/api/articles');
+    warn.mockRestore();
   });
 });

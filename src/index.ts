@@ -8,6 +8,7 @@ export {
   getConfig,
   getEnvConfig,
   getBlogConfig,
+  ConfigNotInstalledError,
 } from './lib/config';
 
 // Database

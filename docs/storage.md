@@ -16,7 +16,7 @@ The honest trade-offs:
 
 Less than the 2MB cap on the original suggests, because the original is not the only thing stored.
 
-Every upload writes **up to seven objects**: the compressed WebP original, one responsive width for each of 640, 768, 1024, 1280 and 1920 that is narrower than the source, and a 200x200 thumbnail. A 2560px-wide source gets all seven; a 1600px source gets five; a 500px source gets two. The responsive widths together cover roughly as many pixels as the original does, so in bytes they add about as much again — sometimes more, because small images cost more bytes per pixel.
+Every upload writes **up to seven objects**: the compressed WebP original, one responsive width for each of 640, 768, 1024, 1280 and 1920 that is narrower than the source, and a 200x200 thumbnail. A 2560px-wide source gets all seven; a 1600px source gets six (640, 768, 1024 and 1280 are all narrower than 1600 — 1920 is not — plus the thumbnail and the original); a 500px source gets two. The responsive widths together cover roughly as many pixels as the original does, so in bytes they add about as much again — sometimes more, because small images cost more bytes per pixel.
 
 A worked example, for a typical 2000px blog photo:
 

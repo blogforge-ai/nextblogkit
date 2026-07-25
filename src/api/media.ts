@@ -1,7 +1,7 @@
 import { createMedia, deleteMedia, listMedia } from '../lib/db';
 import { getStorageProvider, getStorageProviderByName, rollbackUploads } from '../lib/storage';
 import { processImage, ImageTooLargeError } from '../lib/image';
-import { getConfig } from '../lib/config';
+import { getConfig, ConfigNotInstalledError } from '../lib/config';
 import {
   jsonSuccess,
   jsonError,
@@ -144,8 +144,10 @@ export async function POST(request: Request) {
     // A missing runtime config is an installation mistake with an exact fix,
     // and this endpoint is authenticated, so pass the message through instead
     // of flattening it to "Failed to upload media" — otherwise the developer
-    // has to go digging in the server log to find out what to do.
-    if (error instanceof Error && error.message.startsWith('Next BlogPanel:')) {
+    // has to go digging in the server log to find out what to do. Matched by
+    // class, not by a message-prefix check: a prefix check silently stops
+    // working the moment the message wording changes for any reason.
+    if (error instanceof ConfigNotInstalledError) {
       return jsonError('CONFIG_NOT_INSTALLED', error.message, 500);
     }
 

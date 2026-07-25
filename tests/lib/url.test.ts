@@ -99,6 +99,29 @@ describe('media URLs validate in both storage shapes', () => {
     expect(cover('media/2026/07/a-x.webp').success).toBe(false);
     expect(cover('').success).toBe(false);
   });
+
+  it('rejects a protocol-relative URL — an off-origin image could otherwise be set as a cover image or og:image', () => {
+    // isAbsoluteUrl() (used elsewhere for passing already-resolvable URLs
+    // through untouched) treats "//host/path" as absolute; mediaUrlSchema
+    // must not, because this value gets rendered into <img src>, og:image and
+    // JSON-LD, and a protocol-relative URL there resolves against whatever
+    // scheme the consuming page happens to be on — an attacker-controlled host.
+    expect(cover('//evil.example.com/x.png').success).toBe(false);
+  });
+
+  it('rejects schemes other than http/https, including ones z.string().url() used to accept', () => {
+    // z.string().url() delegates to `new URL()`, which happily parses
+    // javascript: and data: URIs — tightening this is a fix, not a
+    // regression, since neither scheme belongs in an <img src>/og:image.
+    expect(cover('javascript:alert(1)').success).toBe(false);
+    expect(cover('data:image/png;base64,AAAA').success).toBe(false);
+    expect(cover('ftp://files.example.com/x.png').success).toBe(false);
+  });
+
+  it('rejects whitespace and bare filenames', () => {
+    expect(cover('   ').success).toBe(false);
+    expect(cover('photo.jpg').success).toBe(false);
+  });
 });
 
 describe('social and structured-data images are absolute', () => {

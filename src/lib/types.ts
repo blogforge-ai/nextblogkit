@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type { ObjectId } from 'mongodb';
-import { isAbsoluteUrl } from './url';
 
 /**
  * A URL that points at an image this install stores.
@@ -12,13 +11,31 @@ import { isAbsoluteUrl } from './url';
  * install — only R2 URLs got through. Both shapes are accepted here and the
  * consumers that require an absolute URL (Open Graph, JSON-LD, RSS) prefix
  * `BLOGPANEL_SITE_URL` at the point of use.
+ *
+ * Deliberately narrower than `isAbsoluteUrl()` from `./url`, which is right
+ * for its own job (recognising a value that is *already* resolvable, whatever
+ * its scheme, so it can be passed through untouched) but wrong for this one:
+ * this schema validates a value a user is submitting to be *stored* as a
+ * cover image, `ogImage`, or avatar and later rendered into `<img src>`,
+ * `og:image`, and JSON-LD. `isAbsoluteUrl()` also treats protocol-relative
+ * `//host/path` as already-absolute, and any `scheme:` — including
+ * `javascript:` and `data:`, which `z.string().url()` accepted before this
+ * release too, via `new URL()` — as acceptable. Accepting `//evil.example.com/x`
+ * here would let an off-origin image be set as `og:image` or a post's cover
+ * image with no scheme ever pinned down: the browser or crawler fills in
+ * whichever scheme the current page happens to be on. So this schema
+ * allowlists `http:`/`https:` plus a genuinely root-relative path — a single
+ * leading `/`, not `//` — instead.
  */
 const mediaUrlSchema = z
   .string()
   .min(1)
-  .refine((value) => isAbsoluteUrl(value) || value.startsWith('/'), {
-    message: 'must be an absolute URL or a root-relative path beginning with "/"',
-  });
+  .refine(
+    (value) => /^https?:\/\//i.test(value) || (value.startsWith('/') && !value.startsWith('//')),
+    {
+      message: 'must be an http:// or https:// URL, or a root-relative path beginning with a single "/"',
+    }
+  );
 
 // ============================================================
 // Block Editor Types

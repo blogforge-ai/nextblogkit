@@ -1,0 +1,106 @@
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { init } from '../../src/cli/init';
+import { SETUP_MODULE } from '../../src/cli/templates';
+
+function makeProject(existingFiles: string[] = []): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'next-blogpanel-init-'));
+  fs.writeFileSync(
+    path.join(dir, 'package.json'),
+    JSON.stringify({ name: 'scratch', dependencies: { next: '^14.0.0' } })
+  );
+  const appDir = path.join(dir, 'app');
+  fs.mkdirSync(appDir, { recursive: true });
+  for (const rel of existingFiles) {
+    const filePath = path.join(appDir, rel);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, '// pre-existing 0.7.x file, untouched by init\n');
+  }
+  return dir;
+}
+
+async function runInit(dir: string): Promise<string> {
+  const logs: string[] = [];
+  const logSpy = vi.spyOn(console, 'log').mockImplementation((msg?: unknown) => {
+    logs.push(String(msg ?? ''));
+  });
+  try {
+    // cwd is passed explicitly rather than via process.chdir(), which
+    // vitest's default worker-thread pool does not support.
+    await init({ blogPath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog', cwd: dir });
+  } finally {
+    logSpy.mockRestore();
+  }
+  return logs.join('\n');
+}
+
+describe('init — warns when the setup module cannot reach any file (Finding 1)', () => {
+  let dir: string;
+
+  afterEach(() => {
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('warns when the setup module is freshly created but every file that would import it already existed', async () => {
+    // Reproduces the broken 0.7.x -> 1.0 upgrade path: a user re-runs `init`
+    // after upgrading, and every route/layout/page it would scaffold already
+    // exists in their tree (renamed, not regenerated). init writes only the
+    // new next-blogpanel.setup.ts and skips everything else — so nothing
+    // ever imports it, and every GridFS upload will throw CONFIG_NOT_INSTALLED.
+    dir = makeProject(['blog/page.tsx', 'blog/[slug]/page.tsx', 'api/blog/media/route.ts']);
+
+    const output = await runInit(dir);
+
+    // The setup module really was written this run...
+    expect(output).toContain(`✓ ${SETUP_MODULE}.ts`);
+    // ...and the warning names it, explains the consequence, and points at
+    // the migration doc rather than leaving the developer to guess.
+    expect(output).toContain('IMPORTANT');
+    expect(output).toContain(`${SETUP_MODULE}.ts`);
+    expect(output).toContain('CONFIG_NOT_INSTALLED');
+    expect(output).toContain('docs/migrating-from-nextblogkit.md');
+    // It names every file it skipped, not just a generic notice.
+    expect(output).toContain('blog/page.tsx');
+    expect(output).toContain('blog/[slug]/page.tsx');
+    expect(output).toContain('api/blog/media/route.ts');
+
+    // The setup module itself was written, not skipped, so it must not be
+    // listed among the "left untouched" files in the warning.
+    const warningSection = output.slice(output.indexOf('IMPORTANT'));
+    expect(warningSection).not.toContain(`- ${SETUP_MODULE}.ts`);
+  });
+
+  it('prints the warning last, after the "Next steps" block, not interleaved with the per-file scaffold lines', async () => {
+    dir = makeProject(['blog/page.tsx']);
+
+    const output = await runInit(dir);
+
+    const nextStepsIndex = output.indexOf('Next steps');
+    const warningIndex = output.indexOf('IMPORTANT');
+    expect(nextStepsIndex).toBeGreaterThan(-1);
+    expect(warningIndex).toBeGreaterThan(nextStepsIndex);
+  });
+
+  it('does not warn on a fresh install — nothing was skipped, so there is nothing to warn about', async () => {
+    dir = makeProject([]);
+
+    const output = await runInit(dir);
+
+    expect(output).toContain(`✓ ${SETUP_MODULE}.ts`);
+    expect(output).not.toContain('IMPORTANT');
+    expect(output).not.toContain('CONFIG_NOT_INSTALLED');
+  });
+
+  it('does not warn when the setup module itself already existed — nothing new happened this run', async () => {
+    // A second re-run after the first already surfaced (and, presumably,
+    // was acted on or intentionally ignored). The setup module was not
+    // freshly written this time, so re-printing the warning would be noise.
+    dir = makeProject(['blog/page.tsx', `${SETUP_MODULE}.ts`]);
+
+    const output = await runInit(dir);
+
+    expect(output).not.toContain('IMPORTANT');
+  });
+});

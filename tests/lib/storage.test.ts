@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { getStorageProvider, GridFSStorageProvider, R2StorageProvider } from '../../src/lib/storage';
-import { resetEnvCache, setConfig, resetConfig } from '../../src/lib/config';
+import { resetEnvCache, setConfig, resetConfig, ConfigNotInstalledError } from '../../src/lib/config';
 
 const SCAFFOLDED = { basePath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog' };
 
@@ -106,6 +106,9 @@ describe('GridFS media URLs come from the installed config', () => {
     await expect(
       provider.upload(Buffer.from('hello gridfs'), 'orphan.webp', 'image/webp')
     ).rejects.toThrow(/no configuration has been installed/i);
+    await expect(
+      provider.upload(Buffer.from('hello gridfs'), 'orphan.webp', 'image/webp')
+    ).rejects.toBeInstanceOf(ConfigNotInstalledError);
 
     // The refusal has to come before the bytes are written, or every rejected
     // upload would leave an unreferenced object behind in the bucket.

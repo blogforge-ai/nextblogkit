@@ -6,6 +6,7 @@ export {
   getBlogConfig,
   defineConfig,
   isR2Configured,
+  ConfigNotInstalledError,
 } from './config';
 export { getDb, getCollection, ensureIndexes, listPosts, getPostBySlug, getPostById, listCategories, getCategoryBySlug } from './db';
 export { R2StorageProvider, GridFSStorageProvider, getStorageProvider } from './storage';

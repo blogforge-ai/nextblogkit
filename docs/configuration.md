@@ -79,7 +79,9 @@ the URL for this GridFS upload cannot be resolved.
 
 Nothing is written to storage when that happens. Add the setup import to the route and retry.
 
-`setConfig` is exported from `next-blogpanel` and `next-blogpanel/lib`, so you can call it directly instead of using the generated module if you prefer. It merges over the defaults every time, never over the previous call, so calling it repeatedly — as the scaffolded imports do — is safe and order-independent.
+`setConfig` is exported from `next-blogpanel` and `next-blogpanel/lib`, so you can call it directly instead of using the generated module if you prefer, and you can call it more than once. Each call merges over whatever is currently installed — the defaults on the very first call in this process, and the previously installed config on every call after that — not over the defaults every time. That distinction matters the moment you call it a second time yourself: if the generated setup module has already installed your full config and you then call `setConfig({ theme: { darkMode: false } })` from your own code, only `theme.darkMode` changes. Every other key, including `apiPath`, keeps the value already installed rather than resetting to its default. Redundant calls with identical arguments — which is what happens when the setup module is imported by many routes and evaluated more than once — are safe and order-independent either way.
+
+Changing `apiPath` in a later call is still allowed, but not silent: `setConfig` logs a console warning naming the old and new value, because `apiPath` is baked into GridFS media URLs already written to the database and into the body of every post that embeds one of those images.
 
 ### Paths
 
