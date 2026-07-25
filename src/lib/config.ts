@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { BlogPanelConfig } from './types';
+import { DEFAULT_MAX_IMAGE_SIZE, DEFAULT_MAX_UPLOAD_SIZE } from './limits';
 
 const envSchema = z.object({
   // Required
@@ -82,8 +83,8 @@ const defaultConfig: BlogPanelConfig = {
       'faq',
       'html',
     ],
-    maxImageSize: 2 * 1024 * 1024,   // stored result ceiling — compression target
-    maxUploadSize: 10 * 1024 * 1024, // raw ingest ceiling — rejection threshold
+    maxImageSize: DEFAULT_MAX_IMAGE_SIZE,   // stored result ceiling — compression target
+    maxUploadSize: DEFAULT_MAX_UPLOAD_SIZE, // raw ingest ceiling — rejection threshold
     imageFormats: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'],
     autosaveInterval: 30000,
   },

@@ -1,5 +1,6 @@
 import { Image } from '@tiptap/extension-image';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { DEFAULT_MAX_UPLOAD_SIZE } from '../../lib/limits';
 
 export interface ImageUploadOptions {
   uploadFn: (file: File) => Promise<{ url: string; alt?: string }>;
@@ -20,7 +21,7 @@ export const ImageUpload = Image.extend({
     return {
       ...this.parent?.(),
       uploadFn: async (_file: File) => ({ url: '' }),
-      maxSize: 10 * 1024 * 1024, // maxUploadSize — the ingest ceiling, NOT maxImageSize
+      maxSize: DEFAULT_MAX_UPLOAD_SIZE, // the ingest ceiling, NOT maxImageSize — see src/lib/limits.ts
       allowedTypes: ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'],
     };
   },

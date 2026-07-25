@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import sharp from 'sharp';
 import { compressToLimit, ImageTooLargeError } from '../../src/lib/image';
 import { getConfig } from '../../src/lib/config';
+import { DEFAULT_MAX_IMAGE_SIZE, DEFAULT_MAX_UPLOAD_SIZE } from '../../src/lib/limits';
+import { ImageUpload } from '../../src/editor/extensions/image-upload';
 
 /** Noise compresses poorly, so this reliably exceeds a small byte ceiling. */
 async function noisyJpeg(width: number, height: number): Promise<Buffer> {
@@ -54,14 +56,22 @@ describe('compressToLimit', () => {
 describe('size limit configuration', () => {
   it('separates the stored ceiling from the ingest ceiling', () => {
     const { maxImageSize, maxUploadSize } = getConfig().editor;
-    expect(maxImageSize).toBe(2 * 1024 * 1024);
-    expect(maxUploadSize).toBe(10 * 1024 * 1024);
+    expect(maxImageSize).toBe(DEFAULT_MAX_IMAGE_SIZE);
+    expect(maxUploadSize).toBe(DEFAULT_MAX_UPLOAD_SIZE);
     expect(maxUploadSize).toBeGreaterThan(maxImageSize);
   });
 
-  it('lets a 5MB upload through the ingest gate so the ladder can compress it', () => {
+  it('gates client-side uploads on the ingest ceiling, not the stored ceiling', () => {
+    // Reads the extension's actual resolved default option — not a copy of the
+    // number, not the config module. If image-upload.ts is ever repointed at
+    // maxImageSize (2MB) instead of maxUploadSize (10MB), this must go red:
+    // a 5MB camera photo would then be refused in the browser before it ever
+    // reaches the compression ladder built to shrink it.
+    const options = (ImageUpload as unknown as { options: { maxSize: number } }).options;
+    expect(options.maxSize).toBe(DEFAULT_MAX_UPLOAD_SIZE);
+    expect(options.maxSize).not.toBe(DEFAULT_MAX_IMAGE_SIZE);
+
     const fiveMB = 5 * 1024 * 1024;
-    const { maxUploadSize } = getConfig().editor;
-    expect(fiveMB).toBeLessThanOrEqual(maxUploadSize);
+    expect(fiveMB).toBeLessThanOrEqual(options.maxSize);
   });
 });
