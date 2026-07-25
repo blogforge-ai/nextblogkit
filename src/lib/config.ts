@@ -82,7 +82,8 @@ const defaultConfig: BlogPanelConfig = {
       'faq',
       'html',
     ],
-    maxImageSize: 10 * 1024 * 1024,
+    maxImageSize: 2 * 1024 * 1024,   // stored result ceiling — compression target
+    maxUploadSize: 10 * 1024 * 1024, // raw ingest ceiling — rejection threshold
     imageFormats: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'],
     autosaveInterval: 30000,
   },

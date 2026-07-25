@@ -20,7 +20,7 @@ export const ImageUpload = Image.extend({
     return {
       ...this.parent?.(),
       uploadFn: async (_file: File) => ({ url: '' }),
-      maxSize: 10 * 1024 * 1024,
+      maxSize: 10 * 1024 * 1024, // maxUploadSize — the ingest ceiling, NOT maxImageSize
       allowedTypes: ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'],
     };
   },

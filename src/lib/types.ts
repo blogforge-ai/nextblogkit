@@ -338,7 +338,10 @@ export interface BlogPanelConfig {
   codeHighlighter: 'shiki' | 'prism';
   editor: {
     blocks: BlockType[];
+    /** Ceiling on the STORED result. Enforced by compression, never by rejection. */
     maxImageSize: number;
+    /** Ceiling on the RAW upload. Enforced by rejection, before buffering. */
+    maxUploadSize: number;
     imageFormats: string[];
     autosaveInterval: number;
   };
