@@ -14,8 +14,20 @@ import { GRIDFS_BUCKET } from '../lib/storage';
  * Because objects are served from the application's own origin (unlike R2,
  * which serves from a separate host), an uploaded SVG carrying <script> would
  * otherwise be same-origin stored XSS. The CSP and nosniff headers below
- * neutralise script execution without dropping SVG support.
+ * neutralise script execution without dropping SVG support. They must be
+ * present on every response this route returns — including error paths like
+ * 404 — not just the 200: a 404 body is currently a fixed literal, but the
+ * moment someone edits it to include the requested key (e.g. `Not found:
+ * ${objectKey}`), it becomes attacker-controlled content served from this
+ * same origin. Sharing this one constant across every response path is what
+ * keeps that future edit harmless instead of turning it into a fresh
+ * stored-XSS opportunity.
  */
+const SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "default-src 'none'; sandbox",
+};
+
 export async function GET(
   _request: Request,
   context: { params: Promise<{ key: string[] }> }
@@ -29,7 +41,13 @@ export async function GET(
   const files = await bucket.find({ filename: objectKey }).limit(1).toArray();
   const file = files[0];
   if (!file) {
-    return new Response('Not found', { status: 404 });
+    return new Response('Not found', {
+      status: 404,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        ...SECURITY_HEADERS,
+      },
+    });
   }
 
   const contentType = file.contentType || 'application/octet-stream';
@@ -57,9 +75,8 @@ export async function GET(
       'Content-Type': contentType,
       'Content-Length': String(file.length),
       'Cache-Control': 'public, max-age=31536000, immutable',
-      'X-Content-Type-Options': 'nosniff',
-      'Content-Security-Policy': "default-src 'none'; sandbox",
       'Content-Disposition': 'inline',
+      ...SECURITY_HEADERS,
     },
   });
 }

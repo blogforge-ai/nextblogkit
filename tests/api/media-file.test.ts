@@ -51,9 +51,16 @@ describe('GET /api/blog/media/file/[...key]', () => {
     expect(bodyBuffer.equals(original)).toBe(true);
   });
 
-  it('returns 404 for a key that does not exist', async () => {
+  it('returns 404 for a key that does not exist, carrying the same security headers as a 200', async () => {
     const request = new Request('http://localhost/api/blog/media/file/media/2020/01/does-not-exist.png');
     const response = await GET(request, paramsFor('media/2020/01/does-not-exist.png'));
+
     expect(response.status).toBe(404);
+    // The 404 body is a fixed literal today, but the security headers must be
+    // present regardless — the moment that body becomes attacker-influenced
+    // (e.g. echoing the requested key), nosniff/CSP are what keep it inert.
+    expect(response.headers.get('Content-Type')).toBe('text/plain; charset=utf-8');
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(response.headers.get('Content-Security-Policy')).toBe("default-src 'none'; sandbox");
   });
 });
