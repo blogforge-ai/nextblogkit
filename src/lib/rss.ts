@@ -4,6 +4,18 @@ import { getEnvConfig, getConfig } from './config';
 export async function generateRSSFeed(fullContent = false): Promise<string> {
   const env = getEnvConfig();
   const config = getConfig();
+
+  // Same reasoning as generateSitemap(): RSS <link>/<atom:link> must be
+  // absolute per the RSS spec, and most feed readers silently drop or
+  // reject relative ones. Warn rather than throw — the blog itself still
+  // renders fine without BLOGPANEL_SITE_URL set, only the feed's external
+  // validity suffers.
+  if (!env.BLOGPANEL_SITE_URL) {
+    console.warn(
+      '[blogpanel] BLOGPANEL_SITE_URL is not set — the RSS feed\'s <link> and <atom:link> entries will be relative URLs, which most feed readers reject. Set BLOGPANEL_SITE_URL to your site\'s real domain before deploying.'
+    );
+  }
+
   const posts = await getCollection('nbk_posts');
 
   const publishedPosts = await posts

@@ -77,11 +77,35 @@ describe('.env.local.example generator', () => {
     expect(content).toMatch(/^BLOGPANEL_API_KEY=/m);
   });
 
-  it('leaves the optional site info variables commented out too', () => {
+  it('keeps BLOGPANEL_SITE_URL and BLOGPANEL_SITE_NAME uncommented', () => {
+    // Unlike R2, there is no isR2Configured()-style gate reading these — they
+    // splice directly into absolute URLs in sitemap.xml (<loc>), the RSS feed
+    // (<link>, <atom:link>), and JSON-LD structured data (url/item). Leaving
+    // them commented doesn't make anything "unconfigured": it makes
+    // BLOGPANEL_SITE_URL fall through to config.ts's '' default, which every
+    // one of those generators happily turns into a relative, spec-invalid
+    // URL. A placeholder the user is nudged to replace is strictly better
+    // than that, so this must stay pinned the other way from the R2 block.
     const content = getEnvExample();
-    expect(content).not.toMatch(/^BLOGPANEL_SITE_URL=/m);
-    expect(content).not.toMatch(/^BLOGPANEL_SITE_NAME=/m);
-    expect(content).toMatch(/^# BLOGPANEL_SITE_URL=/m);
-    expect(content).toMatch(/^# BLOGPANEL_SITE_NAME=/m);
+    expect(content).toMatch(/^BLOGPANEL_SITE_URL=/m);
+    expect(content).toMatch(/^BLOGPANEL_SITE_NAME=/m);
+    expect(content).not.toMatch(/^# BLOGPANEL_SITE_URL=/m);
+    expect(content).not.toMatch(/^# BLOGPANEL_SITE_NAME=/m);
+  });
+
+  it('a fresh, unedited copy yields a non-empty BLOGPANEL_SITE_URL — regression guard against silently-relative sitemap/RSS/JSON-LD URLs', () => {
+    const parsed = parseEnvExample(getEnvExample());
+    for (const key of Object.keys(parsed)) {
+      if (!(key in originalEnv)) originalEnv[key] = process.env[key];
+    }
+    Object.assign(process.env, parsed);
+    resetEnvCache();
+
+    // If this were empty (e.g. because the line got commented out again),
+    // generateSitemap()/generateRSSFeed()/the JSON-LD builders in
+    // src/lib/seo.ts would silently emit relative URLs instead of failing
+    // loudly — invalid per the sitemap protocol and schema.org.
+    expect(process.env.BLOGPANEL_SITE_URL).toBeTruthy();
+    expect(process.env.BLOGPANEL_SITE_URL).toMatch(/^https?:\/\//);
   });
 });

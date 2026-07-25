@@ -11,6 +11,20 @@ interface SitemapEntry {
 export async function generateSitemap(): Promise<string> {
   const env = getEnvConfig();
   const config = getConfig();
+
+  // Sitemap protocol requires absolute URLs in <loc>. Without
+  // BLOGPANEL_SITE_URL every entry below silently becomes a relative path
+  // instead — a spec violation search engines will flag, not a rendering
+  // error, so it's easy to ship unnoticed. Warn loudly rather than fail
+  // silently; this stays a warning (not a throw) because the site itself
+  // still works fine without it — only the sitemap's external validity
+  // suffers.
+  if (!env.BLOGPANEL_SITE_URL) {
+    console.warn(
+      '[blogpanel] BLOGPANEL_SITE_URL is not set — sitemap.xml <loc> entries will be relative URLs, which violates the sitemap protocol. Set BLOGPANEL_SITE_URL to your site\'s real domain before deploying.'
+    );
+  }
+
   const posts = await getCollection('nbk_posts');
   const categories = await getCollection('nbk_categories');
 

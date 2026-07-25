@@ -22,16 +22,27 @@ export function toUrl(urlPath: string): string {
 /**
  * Content for the generated `.env.local.example`.
  *
- * Only the two genuinely required variables (BLOGPANEL_MONGODB_URI,
- * BLOGPANEL_API_KEY) are uncommented. Everything else in `envSchema`
- * (src/lib/config.ts) is optional — writing an optional variable
- * uncommented with a placeholder value is indistinguishable, to the app,
- * from a real user-supplied value. `isR2Configured()` only checks that
- * the five BLOGPANEL_R2_* values are non-empty, so shipping them
- * uncommented (as this file used to) made a fresh, untouched copy select
- * the Cloudflare R2 storage backend with fake credentials instead of the
- * zero-config GridFS default — breaking every image upload out of the box.
- * Keep the R2 block, and any other optional block, commented out.
+ * Optional variables are commented out ONLY when leaving them absent is
+ * strictly safer than a placeholder — i.e. when a presence/non-empty check
+ * elsewhere in the app (like `isR2Configured()`) would otherwise treat the
+ * placeholder as real configuration. The five BLOGPANEL_R2_* vars are the
+ * case that matters: shipping them uncommented (as this file used to) made
+ * a fresh, untouched copy select the Cloudflare R2 storage backend with
+ * fake credentials instead of the zero-config GridFS default — breaking
+ * every image upload out of the box. Keep that block commented out.
+ *
+ * BLOGPANEL_SITE_URL/BLOGPANEL_SITE_NAME are the opposite case and must
+ * stay UNCOMMENTED. There is no "is this configured" gate reading them —
+ * they're spliced directly into absolute URLs in the sitemap (`<loc>`),
+ * RSS feed (`<link>`, `<atom:link>`), and JSON-LD structured data
+ * (`url`/`item`). Commenting them out doesn't make anything "unconfigured"
+ * the way it does for R2 — it makes `BLOGPANEL_SITE_URL` resolve to
+ * config.ts's empty-string default, which every one of those generators
+ * happily concatenates into a relative URL. A relative `<loc>` in a
+ * sitemap or a relative JSON-LD `url` is not almost-right, it's invalid —
+ * search engines and RSS readers require absolute URLs — so leaving these
+ * commented is strictly worse than a placeholder the user is being asked
+ * to replace before deploying.
  */
 export function getEnvExample(): string {
   return `# Next BlogPanel Configuration
@@ -56,10 +67,17 @@ BLOGPANEL_API_KEY=your-secure-api-key-must-be-at-least-32-characters-long
 # BLOGPANEL_R2_BUCKET=blog-media
 # BLOGPANEL_R2_PUBLIC_URL=https://media.yourdomain.com
 
-# Site info (optional — used in metadata, canonical URLs, and RSS/sitemap
-# output; defaults to an empty site URL and "Blog" as the name)
-# BLOGPANEL_SITE_URL=https://yourdomain.com
-# BLOGPANEL_SITE_NAME="Your Site Name"
+# Site info — REQUIRED before you deploy, even though the schema marks
+# them optional. The sitemap, RSS feed, and JSON-LD structured data all
+# build absolute URLs from BLOGPANEL_SITE_URL. Leaving the placeholder
+# below means your sitemap.xml and RSS feed will advertise pages on
+# "yourdomain.com" — a domain you don't own — to search engines and
+# feed readers. If you comment this out instead, it's worse: it defaults
+# to an empty string, so every one of those absolute URLs becomes a bare
+# relative path, which is invalid per the sitemap protocol and schema.org.
+# Set this to your real domain (no trailing slash) before going live.
+BLOGPANEL_SITE_URL=https://yourdomain.com
+BLOGPANEL_SITE_NAME="Your Site Name"
 `;
 }
 
