@@ -48,7 +48,38 @@ export default defineConfig({
 });
 ```
 
-Anything you omit falls back to the default below. `defineConfig` is a typing helper — it returns its argument unchanged, so the file is just an object with `BlogPanelConfig` inference attached.
+Anything you omit falls back to the default below, including individual keys inside `editor`, `seo`, `features` and `theme` — you can set `editor.maxImageSize` on its own without restating the other four editor keys. `defineConfig` is a typing helper — it returns its argument unchanged, so the file is just an object with `BlogPanelUserConfig` inference attached.
+
+### Getting the config to the server
+
+The config file does nothing on its own. Nothing in the package looks for it, imports it, or reads it from disk — it reaches the server only because something imports it and hands it over:
+
+```typescript
+// app/next-blogpanel.setup.ts — written by `init`
+import { setConfig } from 'next-blogpanel';
+import config from '../next-blogpanel.config';
+
+setConfig(config);
+```
+
+`init` generates that module inside your app directory and adds a one-line `import '<…>/next-blogpanel.setup';` to the top of every file it scaffolds — every API route, both layouts, every page. That looks redundant and it is not. Next.js instantiates server modules per route entry, so module-level state set while handling one route is not guaranteed to be visible to the copy of that module serving another. `setConfig()` stores the merged config on `globalThis`, which every bundle in the process shares, and importing the setup module everywhere guarantees that whichever route Next.js loads first has already installed it.
+
+**If you write your own route handler or server component that calls a `next-blogpanel` API, add the same import to it.** One line at the top:
+
+```typescript
+import '../../next-blogpanel.setup';
+```
+
+Omitting it is usually harmless — a second route in the same process will have installed the config already — but "usually" is the problem, and one value refuses to depend on it. GridFS media URLs are built from `apiPath` and then written permanently into the media document *and* into the body of every post that embeds the image, so they cannot be repaired by fixing the config later. Rather than guess `/api/blog`, an upload that reaches a runtime with no config installed fails with:
+
+```
+Next BlogPanel: no configuration has been installed in this server runtime, so
+the URL for this GridFS upload cannot be resolved.
+```
+
+Nothing is written to storage when that happens. Add the setup import to the route and retry.
+
+`setConfig` is exported from `next-blogpanel` and `next-blogpanel/lib`, so you can call it directly instead of using the generated module if you prefer. It merges over the defaults every time, never over the previous call, so calling it repeatedly — as the scaffolded imports do — is safe and order-independent.
 
 ### Paths
 
@@ -155,6 +186,7 @@ With the default paths:
 
 ```
 app/
+├── next-blogpanel.setup.ts         # installs next-blogpanel.config.ts at runtime
 ├── blog/
 │   ├── layout.tsx                  # imports next-blogpanel/styles/blog.css
 │   ├── page.tsx                    # list, search, categories, pagination
@@ -182,4 +214,6 @@ app/
 
 Plus `next-blogpanel.config.ts` and `.env.local.example` at the project root.
 
-Every API route file is a one-line re-export, and the admin pages are near enough. The blog pages are full source built from atomic components, so they are the ones to edit when you want a different layout. Nothing is overwritten: if a file already exists, `init` logs `⚠ Skipping <path> (already exists)` and moves on.
+Every API route file is a one-line re-export plus the setup import, and the admin pages are near enough. The blog pages are full source built from atomic components, so they are the ones to edit when you want a different layout. Nothing is overwritten: if a file already exists, `init` logs `⚠ Skipping <path> (already exists)` and moves on.
+
+Keep the `import '…/next-blogpanel.setup';` line when you edit a scaffolded file — see [Getting the config to the server](#getting-the-config-to-the-server) for what it does.

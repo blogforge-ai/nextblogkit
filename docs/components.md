@@ -27,8 +27,15 @@ Renders a full post: breadcrumbs, header, cover image, body, table of contents, 
 | `showShareButtons` | boolean | `true` | |
 | `showReadingProgress` | boolean | `true` | |
 | `basePath` | string | `'/blog'` | Blog URL prefix, used for every link the page builds |
+| `siteUrl` | string | `''` | Site origin, e.g. `https://example.com`. Only used to absolutise the JSON-LD URLs |
 | `className` | string | `''` | |
 | `slots` | `BlogPostSlots` | — | |
+
+Pass `siteUrl` if you want the emitted JSON-LD to be valid for crawlers. This is a client component, so it cannot read `BLOGPANEL_SITE_URL` itself — server-only variables are never inlined into the browser bundle — and the default GridFS image URL is root-relative. Without `siteUrl` the `image` property is omitted rather than emitted as a path nothing can resolve, and `@id`/breadcrumb items stay relative:
+
+```tsx
+<BlogPostPage post={post} basePath="/blog" siteUrl={process.env.BLOGPANEL_SITE_URL} />
+```
 
 TOC positions: `'sidebar'` is sticky and appears at 1024px and wider, `'top'` is inline above the body, `'none'` renders nothing. The TOC is only rendered when the post has more than two H2/H3/H4 headings, whatever the setting.
 

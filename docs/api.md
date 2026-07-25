@@ -179,12 +179,15 @@ Both are generated from published posts and categories, both are public, and bot
 
 ```typescript
 // Root — config, database helpers, SEO, types
-import { defineConfig, getConfig, getEnvConfig, getBlogConfig } from 'next-blogpanel';
+import { defineConfig, setConfig, isConfigInstalled, getConfig, getEnvConfig, getBlogConfig } from 'next-blogpanel';
 import { getDb, getCollection, ensureIndexes } from 'next-blogpanel';
 import { createPost, updatePost, deletePost, getPostBySlug, getPostById, listPosts } from 'next-blogpanel';
 import { createCategory, updateCategory, deleteCategory, listCategories, getCategoryBySlug } from 'next-blogpanel';
 import { createMedia, deleteMedia, listMedia, getSettings, updateSettings } from 'next-blogpanel';
-import { generateSlug, ensureUniqueSlug, searchPosts, processImage, R2StorageProvider } from 'next-blogpanel';
+import { generateSlug, ensureUniqueSlug, searchPosts } from 'next-blogpanel';
+import { processImage, ImageTooLargeError, absoluteUrl, isAbsoluteUrl } from 'next-blogpanel';
+import { getStorageProvider, GridFSStorageProvider, R2StorageProvider } from 'next-blogpanel';
+import type { MediaUploadResult, StorageObject, ProcessedImage, BlogPanelUserConfig } from 'next-blogpanel';
 import { calculateReadingTime, countWords, extractTextFromHTML, extractTextFromBlocks } from 'next-blogpanel';
 import { generateMetaTags, generateStructuredData, generateFAQStructuredData, generateBreadcrumbs } from 'next-blogpanel';
 import { calculateSEOScore, generateSitemap, generateRSSFeed } from 'next-blogpanel';
@@ -192,7 +195,8 @@ import { renderBlocksToHTML, extractHeadings, extractFAQItems } from 'next-blogp
 import type { BlogPost, Category, Media, BlogPanelConfig, ApiResponse, SEOScore } from 'next-blogpanel';
 
 // Server-side subset, for use inside route files and server components
-import { getConfig, isR2Configured, getDb, listPosts, getPostBySlug, getPostById } from 'next-blogpanel/lib';
+import { getConfig, setConfig, isR2Configured, getDb, listPosts, getPostBySlug, getPostById } from 'next-blogpanel/lib';
+import { getStorageProvider, GridFSStorageProvider, R2StorageProvider, processImage } from 'next-blogpanel/lib';
 import { listCategories, getCategoryBySlug, generateMetaTags, calculateSEOScore } from 'next-blogpanel/lib';
 
 // Blog components (client)
@@ -202,7 +206,7 @@ import type { BlogListSlots, BlogPostSlots } from 'next-blogpanel/components';
 // Admin panel (client)
 import { AdminLayout, Dashboard, PostList, PostEditor } from 'next-blogpanel/admin';
 import { MediaLibrary, CategoryManager, SettingsPage, SEOPanel } from 'next-blogpanel/admin';
-import { useAdminApi, setApiBase, setBasePath, getBasePath } from 'next-blogpanel/admin';
+import { useAdminApi, setApiBase, getApiBase, setBasePath, getBasePath, setAdminPath, getAdminPath } from 'next-blogpanel/admin';
 
 // Editor (client)
 import { BlogEditor, type BlogEditorProps } from 'next-blogpanel/editor';

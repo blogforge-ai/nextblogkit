@@ -42,6 +42,7 @@ Into your existing `app/` (or `src/app/`) directory this writes:
 - `app/blog/` — layout, list page, `[slug]` post page, `category/[slug]` page
 - `app/admin/blog/` — layout, dashboard, posts, new, `[id]/edit`, media, categories, settings
 - `app/api/blog/` — posts, media, `media/file/[...key]`, categories, settings, tokens, `sitemap.xml`, `rss.xml`
+- `app/next-blogpanel.setup.ts` — hands your config file to the server at runtime; every scaffolded file imports it
 
 …and at the project root, `next-blogpanel.config.ts` and `.env.local.example`. The API routes and admin pages are one-line re-exports; the blog pages are real source built from the atomic components, so they are the ones to edit when you want a different layout. Files that already exist are skipped, never overwritten.
 
@@ -61,6 +62,8 @@ Those two are the only variables you need. Generate the key with `openssl rand -
 > The generated `.env.local.example` also contains five `BLOGPANEL_R2_*` placeholder lines. **Delete or comment them out unless you have a real Cloudflare R2 bucket.** All five being set — even to placeholder text — is what switches image storage from MongoDB to R2, and uploads will then fail against credentials that do not exist. See [docs/storage.md](docs/storage.md).
 
 Other optional variables: `BLOGPANEL_MONGODB_DB` (overrides the database named in the URI), `BLOGPANEL_SITE_URL` and `BLOGPANEL_SITE_NAME` (used in meta tags, sitemap and RSS; default to `""` and `"Blog"`), and `BLOGPANEL_STORAGE`.
+
+`BLOGPANEL_SITE_URL` is optional to start but required before you deploy. Images stored in GridFS get root-relative URLs, and `og:image`, `twitter:image`, JSON-LD `image` and RSS `<enclosure>` all have to be absolute — so without it those four are omitted (with a warning) rather than emitted as URLs no crawler can resolve.
 
 ### 4. Create the indexes
 
@@ -133,11 +136,13 @@ export default defineConfig({
 });
 ```
 
+The file only takes effect because `app/next-blogpanel.setup.ts` imports it and calls `setConfig()`, and every scaffolded file imports that module in turn. If you hand-write a route handler or server component that calls a `next-blogpanel` API, import the setup module at the top of it too — [docs/configuration.md](docs/configuration.md#getting-the-config-to-the-server) explains why the import has to be repeated rather than done once.
+
 The two image limits are not the same knob and are not interchangeable. `maxUploadSize` (10MB) is the largest file the upload endpoint will accept — anything bigger is rejected with a 413. `maxImageSize` (2MB) is the largest file that will ever be *stored* — anything above it is compressed down, not refused. Full reference: [docs/configuration.md](docs/configuration.md).
 
 ## Storage
 
-Uploaded images go into your MongoDB via GridFS by default. That needs no configuration, no extra account, and no extra bill: on the Atlas free tier the 512MB you already have holds roughly two thousand images once they have been converted to WebP and capped at 2MB.
+Uploaded images go into your MongoDB via GridFS by default. That needs no configuration, no extra account, and no extra bill. Budget for it honestly, though: one upload is stored as **up to seven objects** — the WebP original plus five responsive widths and a 200x200 thumbnail — so a photo whose original lands at 200KB occupies roughly 500-800KB in total. On the Atlas free tier that puts 512MB at **several hundred images**, not the couple of thousand the original alone would suggest. Deleting a media item reclaims only the original; the derivatives are not tracked and stay behind. See [docs/storage.md](docs/storage.md).
 
 Add the five `BLOGPANEL_R2_*` variables and Cloudflare R2 takes over automatically. Set `BLOGPANEL_STORAGE=gridfs` or `BLOGPANEL_STORAGE=r2` to force one regardless of what is configured.
 

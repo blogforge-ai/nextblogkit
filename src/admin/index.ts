@@ -6,4 +6,12 @@ export { MediaLibrary } from './MediaLibrary';
 export { CategoryManager } from './CategoryManager';
 export { SettingsPage } from './SettingsPage';
 export { SEOPanel } from './SEOPanel';
-export { useAdminApi, setApiBase, setBasePath, getBasePath } from './hooks';
+export {
+  useAdminApi,
+  setApiBase,
+  getApiBase,
+  setBasePath,
+  getBasePath,
+  setAdminPath,
+  getAdminPath,
+} from './hooks';

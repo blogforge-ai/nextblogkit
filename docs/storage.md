@@ -12,7 +12,24 @@ The honest trade-offs:
 - **It shares your database quota.** On an Atlas free cluster that is 512MB total, images and posts together.
 - **It works out of the box.** No bucket, no keys, no second dashboard, no second bill.
 
-512MB is more room than it sounds. Everything is converted to WebP and capped at 2MB, and a typical blog photo lands around 150-250KB after that, so the free tier holds roughly two thousand images before storage becomes the thing you have to think about.
+### How much fits in 512MB
+
+Less than the 2MB cap on the original suggests, because the original is not the only thing stored.
+
+Every upload writes **up to seven objects**: the compressed WebP original, one responsive width for each of 640, 768, 1024, 1280 and 1920 that is narrower than the source, and a 200x200 thumbnail. A 2560px-wide source gets all seven; a 1600px source gets five; a 500px source gets two. The responsive widths together cover roughly as many pixels as the original does, so in bytes they add about as much again — sometimes more, because small images cost more bytes per pixel.
+
+A worked example, for a typical 2000px blog photo:
+
+| Object | Rough size |
+|---|---|
+| WebP original | 200KB |
+| 1280w, 1024w, 768w, 640w | 140 + 95 + 60 + 45KB |
+| 200x200 thumbnail | 10KB |
+| **Total per image** | **~550KB** |
+
+So budget **500-800KB per uploaded image**, not 150-250KB. On the Atlas free tier that is **several hundred images** in 512MB — the earlier "roughly two thousand" figure in this file counted the original only and was wrong by a factor of three. Upload images that sit near the 2MB cap and the number falls further, to something closer to a hundred.
+
+**And derivatives are never reclaimed.** `createMedia` records only the original's storage key, and `DELETE` removes only that key. The six derivative objects are written under their own independently generated UUID keys that nothing persists, so after the media row is deleted there is no record anywhere of what they were called: they cannot be listed against a post, cannot be deleted through the API, and cannot be found by hand except by scanning the bucket for keys with a `-640w`/`-thumb` suffix. Deleting a media item therefore frees roughly a third of what that image actually occupies, and the rest stays until you drop the GridFS bucket or clean it out yourself. Fixing this needs the media schema to record every derivative key and is tracked as a follow-up, not shipped in 1.0.
 
 Because GridFS objects are served from your own origin rather than a separate host, an uploaded SVG carrying a `<script>` would otherwise be same-origin stored XSS. The streaming route sends `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox` on every response, including 404s. That route is deliberately unauthenticated — images are public assets referenced from published posts. Every other media operation stays behind the API key.
 
@@ -106,6 +123,8 @@ Alongside the compressed original, each upload produces responsive WebP widths (
 
 Uploads are atomic. If a derivative fails, the original is deleted again and the whole upload errors. If the database write fails after every object landed, all of them are deleted. A failed upload never leaves objects in storage that nothing references.
 
+A *successful* upload does, though — permanently. Each derivative gets its own `generateKey()` UUID, and only the original's key is written to the media document, so from the moment the upload completes nothing in the database knows the derivative keys. They are unreachable and unreclaimable; see [How much fits in 512MB](#how-much-fits-in-512mb) for what that costs you.
+
 ## Deleting media
 
 `DELETE ${apiPath}/media?id=<id>` removes the database row first, then asks the provider that actually holds the object to delete it. The response reports both halves:
@@ -132,7 +151,7 @@ Uploads are atomic. If a derivative fails, the original is deleted again and the
 
 **`storageDeleted: false` means the file is stranded.** The row is gone, so the item will never appear in the media library again and nothing in the UI can reach it — but the bytes are still in storage, still counting against your quota. The response stays HTTP 200 because the database half genuinely succeeded, and carries a `warning` string plus the `storageKey` so you can clean it up by hand. The server logs the provider, the key and the underlying error at the same time.
 
-Only the original is deleted. Responsive derivatives and the thumbnail are not tracked individually and are left behind.
+Only the original is deleted. The responsive derivatives and the thumbnail are not tracked individually, so nothing can find them to delete them — they are left behind for good, still counting against your quota. This is a known 1.0 limitation, not a transient failure like `storageDeleted: false` above.
 
 ## The provider interface
 
@@ -156,4 +175,6 @@ interface MediaUploadResult {
 
 `name` is what makes provider-aware deletes possible. Both providers generate identically-shaped keys, so asking the wrong one to delete a key does not error — it finds nothing and returns cleanly, silently orphaning the object. Recording `name` on every media document is what stops that from happening after a backend switch.
 
-**In 1.0 you cannot register a third provider.** The backend is chosen from environment variables, `Media.provider` is a `'gridfs' | 'r2'` enum, and the interface itself is not re-exported from `next-blogpanel` or `next-blogpanel/lib`. The interface is documented here because it is the contract the two built-in providers satisfy and the shape a future extension point would take — not because you can plug into it today. `R2StorageProvider` is exported from both entry points, but it builds its own endpoint from `BLOGPANEL_R2_ACCOUNT_ID` as `https://<account>.r2.cloudflarestorage.com`, so it is a Cloudflare R2 client rather than a general S3 one. If you need a different backend today, the practical route is to put a proxy in front of the upload route rather than to swap the provider.
+**In 1.0 you cannot register a third provider.** The backend is chosen from environment variables, `Media.provider` is a `'gridfs' | 'r2'` enum, and the `StorageProvider` interface itself is not re-exported from `next-blogpanel` or `next-blogpanel/lib`. The interface is documented here because it is the contract the two built-in providers satisfy and the shape a future extension point would take — not because you can plug into it today.
+
+Both concrete providers *are* exported from both entry points, along with `getStorageProvider()` (which resolves the one your environment selects) and the `MediaUploadResult` and `StorageObject` types, so you can drive the built-in backends directly. Note that `R2StorageProvider` builds its own endpoint from `BLOGPANEL_R2_ACCOUNT_ID` as `https://<account>.r2.cloudflarestorage.com`, so it is a Cloudflare R2 client rather than a general S3 one. If you need a different backend today, the practical route is to put a proxy in front of the upload route rather than to swap the provider.
