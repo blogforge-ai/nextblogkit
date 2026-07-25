@@ -36,6 +36,18 @@ export async function init(options: InitOptions) {
     process.exit(1);
   }
 
+  // Warn when a previous init used different paths — the old tree is left orphaned.
+  const knownDefaults = ['blog', 'admin/blog', 'api/blog'];
+  const chosen = [options.blogPath, options.adminPath, options.apiPath].map((p) =>
+    p.replace(/^\/+/, '').replace(/\/+$/, '')
+  );
+  for (const [i, def] of knownDefaults.entries()) {
+    if (chosen[i] !== def && fs.existsSync(path.join(appDir, def))) {
+      console.log(`  ⚠ Found an existing app/${def}/ from a previous init.`);
+      console.log(`    You are scaffolding to app/${chosen[i]}/ — remove the old folder when ready.`);
+    }
+  }
+
   console.log('');
   console.log('  Next BlogPanel — Initializing...');
   console.log('');

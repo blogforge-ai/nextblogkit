@@ -9,11 +9,28 @@ interface TemplateOptions {
   apiPath: string;
 }
 
+/** Strips leading and trailing slashes so a URL path can be used as a directory under app/. */
+function toDir(urlPath: string): string {
+  return urlPath.replace(/^\/+/, '').replace(/\/+$/, '');
+}
+
+/** Normalises a URL path to a single leading slash and no trailing slash. */
+function toUrl(urlPath: string): string {
+  return '/' + toDir(urlPath);
+}
+
 export function getTemplates(options: TemplateOptions): Template[] {
+  const blogDir = toDir(options.blogPath);
+  const adminDir = toDir(options.adminPath);
+  const apiDir = toDir(options.apiPath);
+  const blogUrl = toUrl(options.blogPath);
+  const adminUrl = toUrl(options.adminPath);
+  const apiUrl = toUrl(options.apiPath);
+
   return [
     // ---- Blog Pages ----
     {
-      path: 'blog/layout.tsx',
+      path: `${blogDir}/layout.tsx`,
       content: `import 'next-blogpanel/styles/blog.css';
 
 export default function BlogLayout({ children }: { children: React.ReactNode }) {
@@ -22,7 +39,7 @@ export default function BlogLayout({ children }: { children: React.ReactNode }) 
 `,
     },
     {
-      path: 'blog/page.tsx',
+      path: `${blogDir}/page.tsx`,
       content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'next-blogpanel/components';
 import { listPosts, listCategories } from 'next-blogpanel/lib';
 
@@ -52,7 +69,7 @@ export default async function Blog({ searchParams }: Props) {
   return (
     <div className="nbp-blog-list">
       <div className="nbp-blog-header">
-        <BlogSearch apiPath="/api/blog" />
+        <BlogSearch apiPath="${apiUrl}" />
       </div>
 
       <div className="nbp-blog-layout">
@@ -67,7 +84,7 @@ export default async function Blog({ searchParams }: Props) {
                 <BlogCard
                   key={String(post._id || post.slug)}
                   post={JSON.parse(JSON.stringify(post))}
-                  basePath="/blog"
+                  basePath="${blogUrl}"
                 />
               ))}
             </div>
@@ -77,7 +94,7 @@ export default async function Blog({ searchParams }: Props) {
             <Pagination
               currentPage={page}
               totalPages={totalPages}
-              basePath="/blog"
+              basePath="${blogUrl}"
               category={params.category}
             />
           )}
@@ -88,7 +105,7 @@ export default async function Blog({ searchParams }: Props) {
             <CategoryList
               categories={JSON.parse(JSON.stringify(categories))}
               activeCategory={params.category}
-              basePath="/blog"
+              basePath="${blogUrl}"
             />
           </aside>
         )}
@@ -99,7 +116,7 @@ export default async function Blog({ searchParams }: Props) {
 `,
     },
     {
-      path: 'blog/[slug]/page.tsx',
+      path: `${blogDir}/[slug]/page.tsx`,
       content: `import { AuthorCard, BreadcrumbNav, ShareButtons, ReadingProgressBar, BlogCard } from 'next-blogpanel/components';
 import { getPostBySlug, listPosts, generateMetaTags } from 'next-blogpanel/lib';
 import type { Metadata } from 'next';
@@ -157,9 +174,9 @@ export default async function BlogPost({ params }: Props) {
       <BreadcrumbNav
         items={[
           { label: 'Home', href: '/' },
-          { label: 'Blog', href: '/blog' },
+          { label: 'Blog', href: '${blogUrl}' },
           ...(post.categories?.[0]
-            ? [{ label: post.categories[0], href: \\\`/blog/category/\\\${post.categories[0]}\\\` }]
+            ? [{ label: post.categories[0], href: \`${blogUrl}/category/\${post.categories[0]}\` }]
             : []),
           { label: post.title },
         ]}
@@ -169,7 +186,7 @@ export default async function BlogPost({ params }: Props) {
         {post.categories?.length > 0 && (
           <div className="nbp-post-categories">
             {post.categories.map((cat: string) => (
-              <a key={cat} href={\\\`/blog/category/\\\${cat}\\\`} className="nbp-post-category">
+              <a key={cat} href={\`${blogUrl}/category/\${cat}\`} className="nbp-post-category">
                 {cat}
               </a>
             ))}
@@ -200,7 +217,7 @@ export default async function BlogPost({ params }: Props) {
         dangerouslySetInnerHTML={{ __html: post.contentHTML || '' }}
       />
 
-      <ShareButtons url={\\\`/blog/\\\${slug}\\\`} title={post.title} />
+      <ShareButtons url={\`${blogUrl}/\${slug}\`} title={post.title} />
 
       {post.author && <AuthorCard author={post.author} />}
 
@@ -209,7 +226,7 @@ export default async function BlogPost({ params }: Props) {
           <h2 className="nbp-related-title">Related Posts</h2>
           <div className="nbp-related-grid">
             {relatedPosts.map((p) => (
-              <BlogCard key={String(p._id)} post={JSON.parse(JSON.stringify(p))} basePath="/blog" />
+              <BlogCard key={String(p._id)} post={JSON.parse(JSON.stringify(p))} basePath="${blogUrl}" />
             ))}
           </div>
         </section>
@@ -220,7 +237,7 @@ export default async function BlogPost({ params }: Props) {
 `,
     },
     {
-      path: 'blog/category/[slug]/page.tsx',
+      path: `${blogDir}/category/[slug]/page.tsx`,
       content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'next-blogpanel/components';
 import { listPosts, listCategories } from 'next-blogpanel/lib';
 
@@ -251,7 +268,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
   return (
     <div className="nbp-blog-list">
       <div className="nbp-blog-header">
-        <BlogSearch apiPath="/api/blog" />
+        <BlogSearch apiPath="${apiUrl}" />
       </div>
 
       <div className="nbp-blog-layout">
@@ -266,7 +283,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
                 <BlogCard
                   key={String(post._id || post.slug)}
                   post={JSON.parse(JSON.stringify(post))}
-                  basePath="/blog"
+                  basePath="${blogUrl}"
                 />
               ))}
             </div>
@@ -276,7 +293,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
             <Pagination
               currentPage={page}
               totalPages={totalPages}
-              basePath="/blog"
+              basePath="${blogUrl}"
               category={slug}
             />
           )}
@@ -287,7 +304,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
             <CategoryList
               categories={JSON.parse(JSON.stringify(categories))}
               activeCategory={slug}
-              basePath="/blog"
+              basePath="${blogUrl}"
             />
           </aside>
         )}
@@ -300,17 +317,21 @@ export default async function CategoryPage({ params, searchParams }: Props) {
 
     // ---- Admin Pages ----
     {
-      path: 'admin/blog/layout.tsx',
+      path: `${adminDir}/layout.tsx`,
       content: `import { AdminLayout } from 'next-blogpanel/admin';
 import 'next-blogpanel/styles/admin.css';
 
 export default function AdminBlogLayout({ children }: { children: React.ReactNode }) {
-  return <AdminLayout>{children}</AdminLayout>;
+  return (
+    <AdminLayout adminPath="${adminUrl}" apiPath="${apiUrl}" basePath="${blogUrl}">
+      {children}
+    </AdminLayout>
+  );
 }
 `,
     },
     {
-      path: 'admin/blog/page.tsx',
+      path: `${adminDir}/page.tsx`,
       content: `import { Dashboard } from 'next-blogpanel/admin';
 
 export default function AdminDashboard() {
@@ -319,7 +340,7 @@ export default function AdminDashboard() {
 `,
     },
     {
-      path: 'admin/blog/posts/page.tsx',
+      path: `${adminDir}/posts/page.tsx`,
       content: `import { PostList } from 'next-blogpanel/admin';
 
 export default function AdminPosts() {
@@ -328,7 +349,7 @@ export default function AdminPosts() {
 `,
     },
     {
-      path: 'admin/blog/new/page.tsx',
+      path: `${adminDir}/new/page.tsx`,
       content: `import { PostEditor } from 'next-blogpanel/admin';
 
 export default function NewPost() {
@@ -337,7 +358,7 @@ export default function NewPost() {
 `,
     },
     {
-      path: 'admin/blog/[id]/edit/page.tsx',
+      path: `${adminDir}/[id]/edit/page.tsx`,
       content: `import { PostEditor } from 'next-blogpanel/admin';
 
 interface Props {
@@ -351,7 +372,7 @@ export default async function EditPost({ params }: Props) {
 `,
     },
     {
-      path: 'admin/blog/media/page.tsx',
+      path: `${adminDir}/media/page.tsx`,
       content: `import { MediaLibrary } from 'next-blogpanel/admin';
 
 export default function AdminMedia() {
@@ -360,7 +381,7 @@ export default function AdminMedia() {
 `,
     },
     {
-      path: 'admin/blog/categories/page.tsx',
+      path: `${adminDir}/categories/page.tsx`,
       content: `import { CategoryManager } from 'next-blogpanel/admin';
 
 export default function AdminCategories() {
@@ -369,7 +390,7 @@ export default function AdminCategories() {
 `,
     },
     {
-      path: 'admin/blog/settings/page.tsx',
+      path: `${adminDir}/settings/page.tsx`,
       content: `import { SettingsPage } from 'next-blogpanel/admin';
 
 export default function AdminSettings() {
@@ -380,37 +401,37 @@ export default function AdminSettings() {
 
     // ---- API Routes ----
     {
-      path: 'api/blog/posts/route.ts',
+      path: `${apiDir}/posts/route.ts`,
       content: `export { GET, POST, PUT, DELETE } from 'next-blogpanel/api/posts';
 `,
     },
     {
-      path: 'api/blog/media/route.ts',
+      path: `${apiDir}/media/route.ts`,
       content: `export { GET, POST, DELETE } from 'next-blogpanel/api/media';
 `,
     },
     {
-      path: 'api/blog/categories/route.ts',
+      path: `${apiDir}/categories/route.ts`,
       content: `export { GET, POST, PUT, DELETE } from 'next-blogpanel/api/categories';
 `,
     },
     {
-      path: 'api/blog/settings/route.ts',
+      path: `${apiDir}/settings/route.ts`,
       content: `export { GET, PUT } from 'next-blogpanel/api/settings';
 `,
     },
     {
-      path: 'api/blog/tokens/route.ts',
+      path: `${apiDir}/tokens/route.ts`,
       content: `export { GET, POST, DELETE } from 'next-blogpanel/api/tokens';
 `,
     },
     {
-      path: 'api/blog/sitemap.xml/route.ts',
+      path: `${apiDir}/sitemap.xml/route.ts`,
       content: `export { GET } from 'next-blogpanel/api/sitemap';
 `,
     },
     {
-      path: 'api/blog/rss.xml/route.ts',
+      path: `${apiDir}/rss.xml/route.ts`,
       content: `export { GET } from 'next-blogpanel/api/rss';
 `,
     },
