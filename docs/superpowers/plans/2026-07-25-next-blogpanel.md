@@ -634,8 +634,10 @@ custom adminPath gave a working sidebar and 404s everywhere else."
 - Produces:
   - `getStorageProvider(): StorageProvider`
   - `class GridFSStorageProvider implements StorageProvider`
+  - `StorageProvider.name: 'gridfs' | 'r2'` — new readonly interface member (consumed by Task 9)
   - `GRIDFS_BUCKET = 'media'` (exported const, used by Task 6)
   - `generateKey(filename: string): string` — exported, prefix changed from `blog/` to `media/`
+  - `resetEnvCache(): void` from `src/lib/config.ts` — test-only, never called from production paths
 
 - [ ] **Step 1: Write the failing test**
 
@@ -644,6 +646,7 @@ Create `tests/lib/storage.test.ts`:
 ```typescript
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { getStorageProvider, GridFSStorageProvider, R2StorageProvider } from '../../src/lib/storage';
+import { resetEnvCache } from '../../src/lib/config';
 
 const R2_VARS = {
   BLOGPANEL_R2_ACCOUNT_ID: 'acct',
@@ -656,6 +659,7 @@ const R2_VARS = {
 function clearR2() {
   for (const k of Object.keys(R2_VARS)) delete process.env[k];
   delete process.env.BLOGPANEL_STORAGE;
+  resetEnvCache();
 }
 
 describe('getStorageProvider', () => {
@@ -722,15 +726,16 @@ In `src/lib/config.ts`, inside `envSchema` after the R2 block (line 17):
   BLOGPANEL_STORAGE: z.enum(['gridfs', 'r2']).optional(),
 ```
 
-Because `getEnvConfig` caches at `config.ts:26-29`, the tests above read `process.env` directly through a fresh parse. Add a cache reset used only by tests and the override path:
+`getEnvConfig` caches at `config.ts:26-29`, so tests that mutate `process.env` between cases need a way to invalidate it. Export a reset:
 
 ```typescript
+/** Test-only: invalidates the cached env so a later getEnvConfig() re-parses process.env. */
 export function resetEnvCache(): void {
   cachedEnv = null;
 }
 ```
 
-Call `resetEnvCache()` at the top of `getStorageProvider()` so env changes between calls are honoured.
+**Do not call this from `getStorageProvider()` or any other production path.** A getter that clears a global cache as a side effect would re-parse and re-validate the whole env with zod on every upload, and makes the cache useless. The tests call it directly in `beforeEach` instead — add `resetEnvCache()` to the `clearR2()` helper in the test file above.
 
 - [ ] **Step 4: Export `generateKey` and change its prefix**
 
@@ -818,7 +823,6 @@ export class GridFSStorageProvider implements StorageProvider {
 
 ```typescript
 export function getStorageProvider(): StorageProvider {
-  resetEnvCache();
   const env = getEnvConfig();
 
   if (env.BLOGPANEL_STORAGE === 'gridfs') return new GridFSStorageProvider();
@@ -826,6 +830,30 @@ export function getStorageProvider(): StorageProvider {
 
   return isR2Configured() ? new R2StorageProvider() : new GridFSStorageProvider();
 }
+```
+
+- [ ] **Step 6b: Give `StorageProvider` a `name`**
+
+Task 9 has to record which backend stored each object. It must not infer that from the URL shape — the provider knows its own identity, so it declares it. Add to the interface at `storage.ts:23`:
+
+```typescript
+export interface StorageProvider {
+  readonly name: 'gridfs' | 'r2';
+  upload(file: Buffer, filename: string, contentType: string): Promise<MediaUploadResult>;
+  delete(key: string): Promise<void>;
+  list(prefix?: string): Promise<StorageObject[]>;
+}
+```
+
+Then `readonly name = 'r2' as const;` on `R2StorageProvider` and `readonly name = 'gridfs' as const;` on `GridFSStorageProvider`.
+
+Add to the provider-selection describe block in the test file:
+
+```typescript
+  it('each provider reports its own name', () => {
+    expect(new GridFSStorageProvider().name).toBe('gridfs');
+    expect(new R2StorageProvider().name).toBe('r2');
+  });
 ```
 
 - [ ] **Step 7: Run tests to verify they pass**
@@ -1499,9 +1527,7 @@ Replace the `createMedia` call at lines 95-107:
       width,
       height,
       storageKey: uploadResult.key,
-      provider: process.env.BLOGPANEL_STORAGE === 'r2' || uploadResult.url.startsWith('http')
-        ? 'r2'
-        : 'gridfs',
+      provider: storage.name,
       url: uploadResult.url,
       alt: (formData.get('alt') as string) || '',
       caption: (formData.get('caption') as string) || '',
@@ -1509,7 +1535,7 @@ Replace the `createMedia` call at lines 95-107:
     });
 ```
 
-The `startsWith('http')` test distinguishes the two: `R2StorageProvider.upload` returns an absolute `BLOGPANEL_R2_PUBLIC_URL`-based URL, while `GridFSStorageProvider.upload` returns a site-relative `${apiPath}/media/file/...` path.
+`storage.name` comes from the `StorageProvider` interface (Task 5, Step 6b). Do not infer the provider from the URL shape — the provider knows its own identity.
 
 - [ ] **Step 6: Fix `DELETE` at lines 128-132**
 
