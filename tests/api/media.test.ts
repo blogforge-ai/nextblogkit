@@ -82,7 +82,15 @@ describe('DELETE /api/blog/media — targets the provider recorded on the docume
 
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body).toEqual({ success: true, data: { deleted: true } });
+    expect(body).toEqual({
+      success: true,
+      data: {
+        deleted: true,
+        storageDeleted: true,
+        storageKey: uploaded.key,
+        provider: 'gridfs',
+      },
+    });
 
     // The proof that matters: the object is actually gone from the backend
     // that really held it, not just that the DB row disappeared.
@@ -90,7 +98,7 @@ describe('DELETE /api/blog/media — targets the provider recorded on the docume
     expect(remaining.map((o) => o.key)).not.toContain(uploaded.key);
   });
 
-  it('logs a specific, actionable error — not a silent success — when the recorded provider can no longer be reached', async () => {
+  it('reports a partial-outcome payload — not a flat success — when storage deletion fails after the DB row is already gone', async () => {
     // A document that claims R2, on an install with no R2 credentials
     // configured at all (the exact "fresh install" scenario this task's
     // other fix targets). Instantiating R2StorageProvider does not throw;
@@ -118,13 +126,21 @@ describe('DELETE /api/blog/media — targets the provider recorded on the docume
     const response = await DELETE(request);
 
     // The DB row genuinely was deleted — that half of the operation did
-    // succeed — so the response honestly reports it rather than turning a
-    // completed DB delete into a false 500. The object is now unreachable
-    // through the UI regardless of what the response says, which is exactly
-    // why the log below has to carry enough detail to act on.
+    // succeed — so this stays HTTP 200 rather than turning a completed DB
+    // delete into a false 500. But the object is still sitting in R2,
+    // unreferenced by any row and invisible to every UI path that could
+    // otherwise clean it up — a flat `{ deleted: true }` would tell the
+    // caller the opposite of what actually happened. The payload must say so
+    // itself, not just the server log.
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body.data.deleted).toBe(true);
+    expect(body.data).toEqual({
+      deleted: true,
+      storageDeleted: false,
+      storageKey: media.storageKey,
+      provider: 'r2',
+      warning: expect.stringContaining('could not be deleted'),
+    });
 
     const loggedCall = errorSpy.mock.calls.find(([message]) =>
       typeof message === 'string' && message.includes('Failed to delete stored object')
@@ -132,6 +148,52 @@ describe('DELETE /api/blog/media — targets the provider recorded on the docume
     expect(loggedCall).toBeDefined();
     expect(loggedCall![0]).toContain('provider=r2');
     expect(loggedCall![0]).toContain(media.storageKey);
+
+    errorSpy.mockRestore();
+  });
+
+  it('names the provider actually attempted — not "unknown" — when a fallback-resolved provider fails', async () => {
+    // No `provider` recorded (a document that predates the field), so DELETE
+    // falls back to getStorageProvider(). Force that fallback to resolve to
+    // R2 with no credentials configured, so the delete call itself fails —
+    // proving the log/payload name the provider that was actually resolved
+    // and attempted, not a literal "unknown" derived from the missing field.
+    const media = await db.createMedia({
+      filename: 'legacy-ghost.webp',
+      originalName: 'legacy-ghost.jpg',
+      mimeType: 'image/webp',
+      size: 77,
+      storageKey: 'media/2020/01/deadbeef-legacy-ghost.webp',
+      // @ts-expect-error simulating a document that predates the `provider` field
+      provider: undefined,
+      url: 'https://cdn.example.com/media/2020/01/deadbeef-legacy-ghost.webp',
+      alt: '',
+      caption: '',
+      createdAt: new Date(),
+    });
+
+    process.env.BLOGPANEL_STORAGE = 'r2';
+    resetEnvCache();
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const request = authedRequest(
+      `http://localhost/api/blog/media?id=${media._id.toString()}`,
+      { method: 'DELETE' }
+    );
+    const response = await DELETE(request);
+    expect(response.status).toBe(200);
+
+    const body = await response.json();
+    expect(body.data.storageDeleted).toBe(false);
+    expect(body.data.provider).toBe('r2');
+
+    const loggedCall = errorSpy.mock.calls.find(([message]) =>
+      typeof message === 'string' && message.includes('Failed to delete stored object')
+    );
+    expect(loggedCall).toBeDefined();
+    expect(loggedCall![0]).toContain('provider=r2');
+    expect(loggedCall![0]).not.toContain('provider=unknown');
 
     errorSpy.mockRestore();
   });
@@ -161,6 +223,14 @@ describe('DELETE /api/blog/media — targets the provider recorded on the docume
     );
     const response = await DELETE(request);
     expect(response.status).toBe(200);
+
+    const body = await response.json();
+    expect(body.data).toEqual({
+      deleted: true,
+      storageDeleted: true,
+      storageKey: uploaded.key,
+      provider: 'gridfs',
+    });
 
     const remaining = await gridfs.list();
     expect(remaining.map((o) => o.key)).not.toContain(uploaded.key);

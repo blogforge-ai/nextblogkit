@@ -166,19 +166,45 @@ export async function DELETE(request: Request) {
       ? getStorageProviderByName(media.provider)
       : getStorageProvider();
 
+    let storageDeleted = true;
     await storage.delete(media.storageKey).catch((err) => {
+      storageDeleted = false;
       // The DB row is already gone by this point, so a failure here leaves
       // the object permanently unreachable through the UI — log enough detail
-      // (which provider, which key) for an operator to clean it up by hand
-      // rather than letting this disappear into a generic message.
+      // for an operator to clean it up by hand rather than letting this
+      // disappear into a generic message. Uses storage.name (the provider
+      // actually resolved and attempted), not media.provider directly — when
+      // `provider` is absent and the fallback itself fails, media.provider
+      // would print as "unknown" even though a concrete provider was tried.
       console.error(
-        `[blogpanel] Failed to delete stored object (provider=${media.provider ?? 'unknown'}, ` +
+        `[blogpanel] Failed to delete stored object (provider=${storage.name}, ` +
           `key=${media.storageKey}):`,
         err
       );
     });
 
-    return jsonSuccess({ deleted: true });
+    // The DB half of this operation genuinely succeeded — the row is gone,
+    // the item will never appear in the media library again — so this stays
+    // HTTP 200 rather than a false 500 even when storageDeleted is false.
+    // But collapsing that into a flat `{ deleted: true }` would tell the
+    // caller the object was fully removed when it is, in fact, still sitting
+    // in storage: unreferenced by any row, invisible to every UI path that
+    // could otherwise clean it up, and still counted against quota. The
+    // response has to be able to say that out loud rather than let a caller
+    // assume full success from a 200.
+    return jsonSuccess({
+      deleted: true,
+      storageDeleted,
+      storageKey: media.storageKey,
+      provider: storage.name,
+      ...(storageDeleted
+        ? {}
+        : {
+            warning:
+              `The database record was removed, but the stored file could not be deleted ` +
+              `from ${storage.name} and may require manual cleanup.`,
+          }),
+    });
   } catch (error) {
     console.error('[blogpanel] DELETE /media error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to delete media', 500);
