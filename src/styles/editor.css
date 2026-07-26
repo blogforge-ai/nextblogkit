@@ -214,7 +214,21 @@
   margin: 0.5rem 0;
 }
 
-/* Tables */
+/* Tables
+ *
+ * Wide tables must scroll rather than clip or push the page sideways. In the
+ * editor the scrolling goes on TipTap's own wrapper, not on the table: the
+ * Table extension is configured with `resizable: true` (see editor/Editor.tsx),
+ * whose node view renders `div.tableWrapper > table` and positions the column
+ * resize handles against a real table layout. Making the table `display: block`
+ * — as the published prose stylesheet has to, since renderBlocksToHTML emits a
+ * bare <table> with no wrapper — would break that geometry. */
+.nbp-editor-content .tableWrapper {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
 .nbp-editor-content table {
   width: 100%;
   border-collapse: collapse;

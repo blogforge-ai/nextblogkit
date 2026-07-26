@@ -10,6 +10,9 @@ interface PostEditorProps {
   postId?: string;
 }
 
+/** Prefix identifying autosave failures in the shared `error` banner. */
+const AUTOSAVE_ERROR_PREFIX = 'Autosave failed:';
+
 export function PostEditor({ postId }: PostEditorProps) {
   const api = useAdminApi();
   const [title, setTitle] = useState('');
@@ -30,6 +33,13 @@ export function PostEditor({ postId }: PostEditorProps) {
   const [error, setError] = useState('');
   const [seoExpanded, setSeoExpanded] = useState(false);
   const [loading, setLoading] = useState(!!postId);
+  // Set when the initial GET for an existing post fails. The editor must not
+  // be rendered in that state: it would show an empty (or, after navigating
+  // between posts, the *previous* post's) document over a body that merely
+  // failed to load, and a single edit would then autosave that over the real
+  // one. See the loadFailed gate below.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   // Media picker state
@@ -44,8 +54,21 @@ export function PostEditor({ postId }: PostEditorProps) {
       setAllCategories(res.data || []);
     }).catch(() => {});
 
-    if (postId) {
-      api.get(`/posts?id=${postId}`).then((res) => {
+    if (!postId) return;
+
+    // Re-gate on every load, including when `postId` changes without this
+    // component unmounting. Without this the editor keeps showing the previous
+    // post's body while autosave has already retargeted the new post id.
+    setLoading(true);
+    setLoadFailed(false);
+    setError('');
+
+    // A slow response for the post we have navigated away from must not land
+    // on top of the one we are now editing.
+    let cancelled = false;
+
+    api.get(`/posts?id=${postId}`).then((res) => {
+        if (cancelled) return;
         const post = res.data;
         setTitle(post.title || '');
         setSlug(post.slug || '');
@@ -58,9 +81,22 @@ export function PostEditor({ postId }: PostEditorProps) {
         setSeo(post.seo || {});
         setAuthorName(post.author?.name || '');
         setScheduledAt(post.scheduledAt ? new Date(post.scheduledAt).toISOString().slice(0, 16) : '');
-      }).catch((err) => setError(err.message)).finally(() => setLoading(false));
-    }
-  }, [postId, api]);
+      }).catch((err) => {
+        if (cancelled) return;
+        setLoadFailed(true);
+        setError(err.message);
+      }).finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [postId, api, loadAttempt]);
+
+  const retryLoad = () => {
+    setLoadAttempt((n) => n + 1);
+  };
 
   const generateSlug = (text: string) => {
     return text
@@ -140,6 +176,10 @@ export function PostEditor({ postId }: PostEditorProps) {
         contentHTML: html,
       }).then(() => {
         setLastSaved(new Date().toLocaleTimeString());
+        // Clear a stale autosave banner once a later autosave succeeds —
+        // otherwise a single transient failure leaves the warning up forever.
+        // Scoped by prefix so it never swallows a manual-save error.
+        setError((prev) => (prev.startsWith(AUTOSAVE_ERROR_PREFIX) ? '' : prev));
       }).catch((err: unknown) => {
         // A silently swallowed autosave is indistinguishable from a successful
         // one: the user keeps typing believing their work is being persisted.
@@ -147,7 +187,7 @@ export function PostEditor({ postId }: PostEditorProps) {
         // banner manual saves use, so the failure is actionable.
         const message = err instanceof Error ? err.message : String(err);
         console.error(`[Next BlogPanel] Autosave failed for post ${postId}:`, err);
-        setError(`Autosave failed: ${message}. Your latest changes are not saved — use "Save Draft".`);
+        setError(`${AUTOSAVE_ERROR_PREFIX} ${message}. Your latest changes are not saved — use "Save Draft".`);
       });
     },
     [postId, api]
@@ -217,6 +257,30 @@ export function PostEditor({ postId }: PostEditorProps) {
         </div>
         <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--nbp-text-muted)' }}>
           Loading post...
+        </div>
+      </div>
+    );
+  }
+
+  // The post could not be loaded. Rendering the editor here would put an empty
+  // document (or, after navigating between posts, the previous post's body) in
+  // front of the user under this post's id — one edit and autosave writes it
+  // over the real content. Refuse to edit what we could not read.
+  if (postId && loadFailed) {
+    return (
+      <div className="nbp-post-editor">
+        <div className="nbp-editor-header">
+          <h1 className="nbp-page-title">Edit Post</h1>
+        </div>
+        <div className="nbp-error">{error || 'Failed to load this post.'}</div>
+        <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--nbp-text-muted)' }}>
+          <p>
+            This post could not be loaded, so the editor is hidden to protect its
+            content — editing now would risk overwriting the saved version.
+          </p>
+          <button onClick={retryLoad} className="nbp-btn nbp-btn-primary">
+            Retry
+          </button>
         </div>
       </div>
     );

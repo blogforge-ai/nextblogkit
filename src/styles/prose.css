@@ -175,15 +175,34 @@
   margin: 2.5rem 0;
 }
 
-/* Tables */
+/* Tables
+ *
+ * `display: block` + `overflow-x: auto` makes a wide table scroll inside its
+ * own box instead of clipping (the previous `overflow: hidden`) or forcing the
+ * page to scroll sideways on mobile. This is deliberately CSS-only: rendered
+ * `contentHTML` is stored in MongoDB, so wrapping the table in a scroll
+ * container in the renderer would only help posts re-saved after the upgrade,
+ * while this fixes every existing post immediately.
+ *
+ * The border and radius stay on the table box, which is still a clipping
+ * context: setting `overflow-x` to a non-`visible` value makes `overflow-y`
+ * compute to `auto`, so the rounded corners keep clipping as they did under
+ * `overflow: hidden`.
+ *
+ * Trade-off: with `display: block` the row groups are wrapped in an anonymous
+ * table box that shrink-to-fits, so a table narrower than the prose column no
+ * longer stretches to fill it. Wide tables being unreadable is the worse
+ * failure, and this is the standard CSS-only responsive-table recipe. */
 .nbp-post-content table {
-  width: 100%;
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 0.9375rem;
   border: 1px solid var(--nbp-border);
   border-radius: 0.75rem;
-  overflow: hidden;
+  -webkit-overflow-scrolling: touch;
 }
 
 .nbp-post-content th,

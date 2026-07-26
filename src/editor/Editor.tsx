@@ -23,8 +23,41 @@ import { CodeBlockEnhanced } from './extensions/code-block';
 import { SlashCommand, defaultSlashCommands, type SlashCommandState, type SlashCommandItem } from './extensions/slash-command';
 
 export interface BlogEditorProps {
+  /**
+   * The document to edit, as TipTap/ProseMirror JSON (`{ type: 'doc', content: [...] }`).
+   *
+   * Changing this prop's **value** replaces the editor's document — that is how
+   * content arriving after mount (a post fetched from the API, or a different
+   * post opened without remounting) reaches the editor. Changing only its
+   * object *identity* does nothing, so rebuilding the literal inline on every
+   * render is safe and will not disturb the user's edits.
+   *
+   * Two usage shapes are supported:
+   *
+   * - **Controlled** — pass `onChange` and feed the value it gives you straight
+   *   back in as `content` (this is what the admin PostEditor does). `onChange`
+   *   must be applied synchronously; a parent that debounces or otherwise
+   *   defers it can hand back a document that is stale relative to what the
+   *   user has typed, and that stale document will be applied.
+   *
+   * - **Uncontrolled** — pass `content` once (or a value that only changes when
+   *   you genuinely want to replace the document) and omit `onChange`. The
+   *   editor owns the document from then on; use `onSave` to persist it.
+   *
+   * Omit entirely to start from an empty document.
+   */
   content?: Record<string, unknown>;
+  /**
+   * Called on every document change with the new TipTap JSON. Makes the editor
+   * controlled — see {@link BlogEditorProps.content} for the contract, in
+   * particular that the value must be stored synchronously.
+   */
   onChange?: (content: Record<string, unknown>) => void;
+  /**
+   * Autosave callback, invoked at most once per `autosaveInterval` and only
+   * when the user has actually changed the document since the last save or
+   * since content was last supplied through `content`.
+   */
   onSave?: (content: Record<string, unknown>) => void;
   uploadImage?: (file: File) => Promise<{ url: string; alt?: string }>;
   onBrowseMedia?: () => Promise<{ url: string; alt?: string } | null>;
@@ -59,9 +92,10 @@ export function BlogEditor({
   const lastSavedRef = useRef<string>('');
   // Serialised JSON the editor itself last emitted through `onUpdate`.
   const lastEmittedRef = useRef<string | null>(null);
-  // Serialised `content` payload last accepted from the parent, exactly as the
-  // parent passed it (before TipTap normalisation).
-  const lastAppliedRef = useRef<string | null>(null);
+  // Serialised value of the previous `content` prop, exactly as the parent
+  // passed it (before TipTap normalisation). Lets the sync effect react to the
+  // prop's *value* changing rather than merely its object identity.
+  const lastPropRef = useRef<string | null>(null);
 
   const defaultUpload = useCallback(async (file: File) => {
     if (!uploadImage) {
@@ -132,11 +166,6 @@ export function BlogEditor({
       // as the `content` prop, and the sync effect must recognise that echo
       // rather than treat it as an external change.
       lastEmittedRef.current = JSON.stringify(json);
-      // The document is now the user's, not the last payload the parent gave
-      // us, so that payload is no longer a valid "already applied" record.
-      // Clearing it means a parent that legitimately reverts to a document it
-      // supplied earlier (a "discard changes" button, say) still gets applied.
-      lastAppliedRef.current = null;
       onChange?.(json);
       const text = editor.getText();
       setWordCount(text.trim() ? text.trim().split(/\s+/).length : 0);
@@ -166,22 +195,33 @@ export function BlogEditor({
   //     user's own keystrokes as "already saved" would silently disable
   //     autosave altogether.
   //
-  //  2. `lastAppliedRef` — TipTap normalises content on the way in: schema
-  //     defaults are materialised into `attrs`, unknown nodes are dropped,
-  //     whitespace-only text nodes are discarded. The parent here passes
-  //     `{ type: 'doc', content: post.content }` straight from Mongo, so
-  //     `editor.getJSON()` can legitimately differ in *shape* from the prop
-  //     even when the document is exactly right. A naive `getJSON() !== prop`
-  //     comparison would therefore stay true forever, re-running `setContent`
-  //     — and resetting the selection — on every render for as long as the
-  //     parent keeps passing that value. Remembering the raw payload we
-  //     accepted breaks that loop without needing to model TipTap's
-  //     normalisation. `onUpdate` clears it, so a parent that genuinely
-  //     reverts to a document it supplied earlier still gets that applied.
+  //  2. `lastPropRef` — the effect reacts to the prop's *value* changing, not
+  //     its object identity. Two distinct problems need this.
+  //
+  //     First, TipTap normalises content on the way in: schema defaults are
+  //     materialised into `attrs` (this schema is full of them — CodeBlock's
+  //     `language: 'plaintext'`, TaskItem's `checked: false`), unknown nodes
+  //     are dropped. The parent passes `{ type: 'doc', content: post.content }`
+  //     straight from Mongo, so `editor.getJSON()` can legitimately differ in
+  //     *shape* from a prop that is already correct. A naive
+  //     `getJSON() !== prop` comparison would stay true forever, re-running
+  //     `setContent` — and resetting the selection — on every render.
+  //
+  //     Second, and worse: an *uncontrolled* consumer
+  //     (`<BlogEditor content={{type:'doc',content:blocks}} onSave={…} />`
+  //     with no `onChange`) rebuilds that object literal on every render while
+  //     its value never changes. Treating each new identity as an external
+  //     change would silently destroy the user's unsaved edits on any
+  //     unrelated parent re-render. Comparing values makes both cases a no-op.
   //
   //  3. The `getJSON()` comparison — the cheap, exact case: prop and document
   //     already agree, so there is nothing to push, but the autosave baseline
   //     still has to be established.
+  //
+  // Note that a parent deliberately reverting to a document it supplied
+  // earlier still works: after the user edits, the prop's value has moved on
+  // (a controlled parent stored the edit), so re-supplying the original is a
+  // genuine value change and is applied.
   //
   // Known limitation: guard 1 recognises only the *most recent* emission, so a
   // parent that defers or debounces `onChange` (rather than applying it
@@ -189,7 +229,8 @@ export function BlogEditor({
   // do) could hand back a payload that is stale relative to the document, and
   // it would be applied. Distinguishing "stale echo" from "deliberate external
   // revert" is not possible without a version stamp from the parent, so the
-  // synchronous contract is the supported one.
+  // synchronous contract is the supported one — see the `content`/`onChange`
+  // docs on BlogEditorProps.
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
 
@@ -205,10 +246,16 @@ export function BlogEditor({
 
     const incoming = JSON.stringify(content);
 
-    if (incoming === lastEmittedRef.current) return;
-    if (incoming === lastAppliedRef.current) return;
+    if (incoming === lastEmittedRef.current) {
+      // Echo of the user's own edit. The prop genuinely moved to this value,
+      // so record it — but do NOT fall through to the autosave baseline below.
+      lastPropRef.current = incoming;
+      return;
+    }
 
-    lastAppliedRef.current = incoming;
+    if (incoming === lastPropRef.current) return;
+
+    lastPropRef.current = incoming;
 
     if (incoming !== JSON.stringify(editor.getJSON())) {
       // `false` suppresses the update emission. This is not a user edit, so it

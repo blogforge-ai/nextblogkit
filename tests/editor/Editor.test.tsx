@@ -154,13 +154,30 @@ describe('BlogEditor autosave', () => {
     expect(onSave).not.toHaveBeenCalled();
   });
 
-  it('still autosaves after a genuine user edit', () => {
+  it('still autosaves after a genuine user edit by a controlled parent', () => {
+    // MUST be a controlled parent (`onChange={setContent}` — the shape
+    // PostEditor uses). With a static `content` prop and no `onChange` the
+    // sync effect never re-runs after the edit, so its echo branch never
+    // executes and this test cannot see whether that branch wrongly seeds the
+    // autosave baseline. Seeding `lastSavedRef` on the echo path marks the
+    // user's own keystrokes as "already saved" and disables autosave
+    // completely; this test is the thing that catches that.
     vi.useFakeTimers();
     const onSave = vi.fn();
 
-    render(
-      <BlogEditor content={LOADED_DOC} onSave={onSave} autosaveInterval={AUTOSAVE_INTERVAL} />
-    );
+    function Harness() {
+      const [content, setContent] = useState<Record<string, unknown>>(LOADED_DOC);
+      return (
+        <BlogEditor
+          content={content}
+          onChange={setContent}
+          onSave={onSave}
+          autosaveInterval={AUTOSAVE_INTERVAL}
+        />
+      );
+    }
+
+    render(<Harness />);
 
     userInsertsDivider();
 
@@ -172,5 +189,71 @@ describe('BlogEditor autosave', () => {
     const saved = JSON.stringify(onSave.mock.calls[0][0]);
     expect(saved).toContain('horizontalRule');
     expect(saved).toContain(BODY_TEXT);
+  });
+
+  it('keeps autosaving on later edits by a controlled parent', () => {
+    // Second line of defence on the same branch: even if the first tick fired,
+    // a baseline wrongly advanced by the echo path would stop subsequent ones.
+    vi.useFakeTimers();
+    const onSave = vi.fn();
+
+    function Harness() {
+      const [content, setContent] = useState<Record<string, unknown>>(LOADED_DOC);
+      return (
+        <BlogEditor
+          content={content}
+          onChange={setContent}
+          onSave={onSave}
+          autosaveInterval={AUTOSAVE_INTERVAL}
+        />
+      );
+    }
+
+    render(<Harness />);
+
+    userInsertsDivider();
+    act(() => vi.advanceTimersByTime(AUTOSAVE_INTERVAL + 1000));
+    expect(onSave).toHaveBeenCalledTimes(1);
+
+    userInsertsDivider();
+    act(() => vi.advanceTimersByTime(AUTOSAVE_INTERVAL + 1000));
+    expect(onSave).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('BlogEditor uncontrolled usage', () => {
+  it('does not discard the user edit when an unrelated re-render rebuilds the content prop', () => {
+    // The public uncontrolled shape: `content` is an inline object literal and
+    // there is no `onChange`, so the parent never learns about the edit and
+    // keeps handing back the original document with a fresh object identity on
+    // every render. Reacting to identity rather than value would silently
+    // destroy the user's unsaved work on any unrelated parent state change.
+    const blocks = LOADED_DOC.content;
+    let bump: () => void = () => undefined;
+
+    function Harness() {
+      const [tick, setTick] = useState(0);
+      bump = () => setTick((n) => n + 1);
+      return (
+        <div>
+          <span data-testid="tick">{tick}</span>
+          <BlogEditor content={{ type: 'doc', content: blocks }} onSave={vi.fn()} />
+        </div>
+      );
+    }
+
+    const { container } = render(<Harness />);
+    expect(docText(container)).toContain(BODY_TEXT);
+
+    userInsertsDivider();
+    expect(docHTML(container)).toContain('<hr');
+
+    // Unrelated parent state changes; `content` is rebuilt but unchanged.
+    act(() => bump());
+    act(() => bump());
+
+    expect(screen.getByTestId('tick').textContent).toBe('2');
+    expect(docHTML(container)).toContain('<hr');
+    expect(docText(container)).toContain(BODY_TEXT);
   });
 });
