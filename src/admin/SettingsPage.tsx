@@ -377,7 +377,7 @@ function ApiReferenceSection() {
                   ['tags', 'string[]', 'No', 'Tag strings'],
                   ['author', '{ name, bio?, avatar?, url? }', 'No', 'Post author info'],
                   ['seo', '{ metaTitle?, metaDescription?, focusKeyword?, ... }', 'No', 'SEO metadata'],
-                  ['coverImage', '{ _id, url, alt?, caption? }', 'No', 'Cover image reference'],
+                  ['coverImage', 'string | { url, _id?, alt?, caption? }', 'No', 'Cover image reference — a bare URL string is coerced to { url }'],
                   ['publishedAt', 'ISO date string', 'No', 'Publish date (auto-set when status is "published")'],
                   ['scheduledAt', 'ISO date string', 'No', 'Schedule date for future publishing'],
                 ].map(([field, type, required, desc]) => (

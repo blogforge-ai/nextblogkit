@@ -74,7 +74,15 @@ export interface BlockContent {
 // ============================================================
 
 export interface MediaReference {
-  _id: string;
+  /**
+   * Optional: `_id` links back to a `nbk_media` document uploaded through this
+   * install's own media library. A `coverImage` set from any other content
+   * pipeline — a CMS import, a script writing straight to the API — has a URL
+   * but no such `_id`, and requiring one made those posts impossible to create
+   * at all. Widened in 1.0.2; every consumer here already reads `url` and
+   * treats `_id` as incidental, so this is additive.
+   */
+  _id?: string;
   url: string;
   alt?: string;
   caption?: string;
@@ -188,6 +196,41 @@ export interface Revision {
 export const PostStatusSchema = z.enum(['draft', 'published', 'scheduled', 'archived']);
 export type PostStatus = z.infer<typeof PostStatusSchema>;
 
+/**
+ * A post's cover image reference.
+ *
+ * `_id` is optional: it links back to a `nbk_media` document uploaded through
+ * this install's own media picker, but a `coverImage` supplied by any other
+ * pipeline (a CMS import, a script writing straight to the API) legitimately
+ * has a URL and nothing else. Requiring `_id` meant the only way through was
+ * a dummy value — exactly what `PostEditor.tsx` used to send
+ * (`{ _id: '', url, alt }`) before this widening. `_id: ''` on an
+ * already-stored document still validates: this is a pure widening, nothing
+ * that satisfied the old required-string schema stops satisfying this one.
+ *
+ * A bare URL string is also accepted and coerced to `{ url }`. Most callers
+ * that are not this admin panel have exactly a URL and nothing else, and
+ * rejecting a bare string buys nothing but an extra `{ url: ... }` wrapping
+ * step for every one of them — the same trap `_id` was, one level up.
+ * Accepting two input shapes has its own cost (a schema that is not a single
+ * flat type), which `.transform()` contains: `parsed.data.coverImage` is
+ * always the object form, so nothing downstream ever has to branch on which
+ * shape came in.
+ */
+const coverImageSchema = z
+  .union([
+    mediaUrlSchema,
+    z.object({
+      _id: z.string().optional(),
+      url: mediaUrlSchema,
+      alt: z.string().optional(),
+      caption: z.string().optional(),
+      width: z.number().optional(),
+      height: z.number().optional(),
+    }),
+  ])
+  .transform((value) => (typeof value === 'string' ? { url: value } : value));
+
 export const CreatePostSchema = z.object({
   title: z.string().min(1, 'Title is required'),
   slug: z.string().optional(),
@@ -195,16 +238,7 @@ export const CreatePostSchema = z.object({
   content: z.any(), // BlockContent[] — validated structurally
   contentHTML: z.string().optional(),
   contentText: z.string().optional(),
-  coverImage: z
-    .object({
-      _id: z.string(),
-      url: mediaUrlSchema,
-      alt: z.string().optional(),
-      caption: z.string().optional(),
-      width: z.number().optional(),
-      height: z.number().optional(),
-    })
-    .optional(),
+  coverImage: coverImageSchema.optional(),
   categories: z.array(z.string()).default([]),
   tags: z.array(z.string()).default([]),
   author: AuthorSchema.optional(),

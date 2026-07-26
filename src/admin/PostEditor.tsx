@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { BlogEditor } from '../editor/Editor';
 import { renderBlocksToHTML } from '../editor/renderer';
 import { SEOPanel } from './SEOPanel';
@@ -13,11 +13,35 @@ interface PostEditorProps {
 /** Prefix identifying autosave failures in the shared `error` banner. */
 const AUTOSAVE_ERROR_PREFIX = 'Autosave failed:';
 
+const DEFAULT_CONTENT: Record<string, unknown> = { type: 'doc', content: [{ type: 'paragraph' }] };
+
+/**
+ * Every form field whose loss the `beforeunload` guard below cares about.
+ * Deliberately everything a save actually persists — title, SEO, categories,
+ * cover image and so on, not just the TipTap document — because a user can
+ * lose a title or category edit exactly as silently as a body edit, and
+ * restricting this to editor content would just relocate the bug rather than
+ * fix it.
+ */
+interface FormSnapshot {
+  title: string;
+  slug: string;
+  excerpt: string;
+  content: Record<string, unknown>;
+  status: string;
+  categories: string[];
+  tags: string;
+  coverImageUrl: string;
+  seo: Record<string, unknown>;
+  authorName: string;
+  scheduledAt: string;
+}
+
 export function PostEditor({ postId }: PostEditorProps) {
   const api = useAdminApi();
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
-  const [content, setContent] = useState<Record<string, unknown>>({ type: 'doc', content: [{ type: 'paragraph' }] });
+  const [content, setContent] = useState<Record<string, unknown>>(DEFAULT_CONTENT);
   const [excerpt, setExcerpt] = useState('');
   const [status, setStatus] = useState<string>('draft');
   const [categories, setCategories] = useState<string[]>([]);
@@ -49,6 +73,82 @@ export function PostEditor({ postId }: PostEditorProps) {
   const [mediaPickerTarget, setMediaPickerTarget] = useState<'cover' | 'editor'>('cover');
   const [mediaPickerResolve, setMediaPickerResolve] = useState<((result: { url: string; alt?: string } | null) => void) | null>(null);
 
+  // The form state as of the last time it is known to match what is
+  // persisted: the initial defaults (a brand-new, untouched post), the just-
+  // loaded post, or the fields as they stood at the moment a save last
+  // succeeded. Compared against the live fields below to decide whether
+  // `beforeunload` needs to warn. Starts equal to the initial `useState`
+  // defaults above so a pristine new-post editor is never reported dirty.
+  const savedSnapshotRef = useRef<FormSnapshot>({
+    title: '',
+    slug: '',
+    excerpt: '',
+    content: DEFAULT_CONTENT,
+    status: 'draft',
+    categories: [],
+    tags: '',
+    coverImageUrl: '',
+    seo: {},
+    authorName: '',
+    scheduledAt: '',
+  });
+  // Kept current every render (see the effect below) and read only from the
+  // `beforeunload` handler, which is registered once on mount. Without this
+  // indirection the handler would close over the field values from whichever
+  // render happened to be current when it was attached, and never see a
+  // later edit.
+  const isDirtyRef = useRef(false);
+
+  useEffect(() => {
+    // Nothing is editable while the load is in flight or has failed (the
+    // gates further down don't render the form at all), so there is nothing
+    // genuine to warn about regardless of what the fields transiently hold.
+    if (loading || loadFailed) {
+      isDirtyRef.current = false;
+      return;
+    }
+    const current: FormSnapshot = {
+      title,
+      slug,
+      excerpt,
+      content,
+      status,
+      categories,
+      tags,
+      coverImageUrl,
+      seo,
+      authorName,
+      scheduledAt,
+    };
+    isDirtyRef.current = JSON.stringify(current) !== JSON.stringify(savedSnapshotRef.current);
+  });
+
+  // A native prompt is the only mechanism available here: every admin
+  // navigation is a plain `<a href>` (see Dashboard.tsx / PostList.tsx), so
+  // leaving this page is a full browser navigation, not a client-side route
+  // change React could intercept on its own. `beforeunload` fires for that
+  // and for tab/window close alike, and blocks the unload until the user
+  // responds — a stronger guarantee than trying to fire a save from an
+  // unmount handler, which for a real navigation may not run at all (the
+  // document can simply be torn down) and, even attached directly to this
+  // event instead, cannot be awaited: the handler must return synchronously,
+  // and any in-flight request has no guarantee of completing before the
+  // browser proceeds. Registered once; the live dirty state is read from a
+  // ref (above) so this closure never goes stale.
+  useEffect(() => {
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      if (!isDirtyRef.current) return;
+      event.preventDefault();
+      // Chrome requires `returnValue` to be set; other browsers act on
+      // `preventDefault()` alone. Neither browser shows the string itself —
+      // both use their own fixed "leave site?" wording — so its content
+      // never matters.
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, []);
+
   useEffect(() => {
     api.get('/categories').then((res) => {
       setAllCategories(res.data || []);
@@ -70,17 +170,36 @@ export function PostEditor({ postId }: PostEditorProps) {
     api.get(`/posts?id=${postId}`).then((res) => {
         if (cancelled) return;
         const post = res.data;
-        setTitle(post.title || '');
-        setSlug(post.slug || '');
-        setContent(post.content?.length ? { type: 'doc', content: post.content } : { type: 'doc', content: [{ type: 'paragraph' }] });
-        setExcerpt(post.excerpt || '');
-        setStatus(post.status || 'draft');
-        setCategories(post.categories || []);
-        setTags((post.tags || []).join(', '));
-        setCoverImageUrl(post.coverImage?.url || '');
-        setSeo(post.seo || {});
-        setAuthorName(post.author?.name || '');
-        setScheduledAt(post.scheduledAt ? new Date(post.scheduledAt).toISOString().slice(0, 16) : '');
+        // Built once so the state that gets rendered and the snapshot dirty
+        // tracking compares against can never drift apart — reading the
+        // `title`/`slug`/... state variables back right after calling their
+        // setters would not work, since state updates do not apply until the
+        // next render.
+        const loaded: FormSnapshot = {
+          title: post.title || '',
+          slug: post.slug || '',
+          excerpt: post.excerpt || '',
+          content: post.content?.length ? { type: 'doc', content: post.content } : DEFAULT_CONTENT,
+          status: post.status || 'draft',
+          categories: post.categories || [],
+          tags: (post.tags || []).join(', '),
+          coverImageUrl: post.coverImage?.url || '',
+          seo: post.seo || {},
+          authorName: post.author?.name || '',
+          scheduledAt: post.scheduledAt ? new Date(post.scheduledAt).toISOString().slice(0, 16) : '',
+        };
+        setTitle(loaded.title);
+        setSlug(loaded.slug);
+        setContent(loaded.content);
+        setExcerpt(loaded.excerpt);
+        setStatus(loaded.status);
+        setCategories(loaded.categories);
+        setTags(loaded.tags);
+        setCoverImageUrl(loaded.coverImageUrl);
+        setSeo(loaded.seo);
+        setAuthorName(loaded.authorName);
+        setScheduledAt(loaded.scheduledAt);
+        savedSnapshotRef.current = loaded;
       }).catch((err) => {
         if (cancelled) return;
         setLoadFailed(true);
@@ -119,6 +238,8 @@ export function PostEditor({ postId }: PostEditorProps) {
     setSaving(true);
     setError('');
 
+    const effectiveStatus = targetStatus || status;
+
     try {
       const contentArray = (content as any).content || [];
       const html = renderBlocksToHTML(content as any);
@@ -129,30 +250,66 @@ export function PostEditor({ postId }: PostEditorProps) {
         excerpt,
         content: contentArray,
         contentHTML: html,
-        status: targetStatus || status,
+        status: effectiveStatus,
         categories,
         tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
         seo,
       };
 
       if (coverImageUrl) {
-        body.coverImage = { _id: '', url: coverImageUrl, alt: title };
+        // `_id` is omitted, not sent as `''`: the admin panel has no media
+        // library id for a URL typed or pasted directly into this field (only
+        // "Choose from Library" resolves to a real one, and even that only
+        // hands back { url, alt }, never an _id). `_id` is optional on the
+        // schema precisely so a real id is unnecessary here, and nothing
+        // downstream reads `coverImage._id`.
+        body.coverImage = { url: coverImageUrl, alt: title };
       }
 
       if (authorName) {
         body.author = { name: authorName };
       }
 
-      if (scheduledAt && (targetStatus || status) === 'scheduled') {
+      if (scheduledAt && effectiveStatus === 'scheduled') {
         body.scheduledAt = new Date(scheduledAt).toISOString();
       }
 
+      // Whatever the form holds right now is exactly what was just sent, so
+      // it becomes the new "known persisted" baseline for the beforeunload
+      // guard.
+      const savedNow: FormSnapshot = {
+        title,
+        slug,
+        excerpt,
+        content,
+        status: effectiveStatus,
+        categories,
+        tags,
+        coverImageUrl,
+        seo,
+        authorName,
+        scheduledAt,
+      };
+
       if (postId) {
         await api.put(`/posts?id=${postId}`, body);
+        savedSnapshotRef.current = savedNow;
+        // Keeps the status <select> consistent with what a Publish/Save Draft
+        // click (which need not have touched the dropdown) actually just
+        // persisted, so a later dirty check never compares against a status
+        // this render never had a chance to reflect.
+        setStatus(effectiveStatus);
       } else {
         const res = await api.post('/posts', body);
         // Redirect to edit page
         if (res.data?._id) {
+          savedSnapshotRef.current = savedNow;
+          // This navigation is a full page unload too, and there is no
+          // further render of this component coming to let the usual
+          // per-render dirty check run before it happens — set it directly so
+          // `beforeunload` does not fire a spurious prompt on a save that just
+          // succeeded.
+          isDirtyRef.current = false;
           window.location.href = `${getAdminPath()}/${res.data._id}/edit`;
           return;
         }
@@ -175,6 +332,13 @@ export function PostEditor({ postId }: PostEditorProps) {
         content: contentArray,
         contentHTML: html,
       }).then(() => {
+        // Only the document moves the "known persisted" baseline here — this
+        // request never sends title/slug/categories/etc., so nothing else is
+        // safe to mark saved. Merged into the existing ref rather than
+        // rebuilt from this closure's other state, which — `handleAutosave` is
+        // memoized on `[postId, api]` alone — could otherwise be stale by the
+        // time an autosave actually fires.
+        savedSnapshotRef.current = { ...savedSnapshotRef.current, content: editorContent };
         setLastSaved(new Date().toLocaleTimeString());
         // Clear a stale autosave banner once a later autosave succeeds —
         // otherwise a single transient failure leaves the warning up forever.
