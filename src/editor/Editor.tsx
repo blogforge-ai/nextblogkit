@@ -53,7 +53,15 @@ export function BlogEditor({
   const [wordCount, setWordCount] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const autosaveTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Serialised document that autosave considers already persisted. Seeded from
+  // whatever content is synced in (see the sync effect) so the timer only ever
+  // fires for genuine user edits — never for a document the user never touched.
   const lastSavedRef = useRef<string>('');
+  // Serialised JSON the editor itself last emitted through `onUpdate`.
+  const lastEmittedRef = useRef<string | null>(null);
+  // Serialised `content` payload last accepted from the parent, exactly as the
+  // parent passed it (before TipTap normalisation).
+  const lastAppliedRef = useRef<string | null>(null);
 
   const defaultUpload = useCallback(async (file: File) => {
     if (!uploadImage) {
@@ -120,6 +128,15 @@ export function BlogEditor({
     content: content || { type: 'doc', content: [{ type: 'paragraph' }] },
     onUpdate: ({ editor }) => {
       const json = editor.getJSON();
+      // Remember what we emitted: a controlled parent hands this straight back
+      // as the `content` prop, and the sync effect must recognise that echo
+      // rather than treat it as an external change.
+      lastEmittedRef.current = JSON.stringify(json);
+      // The document is now the user's, not the last payload the parent gave
+      // us, so that payload is no longer a valid "already applied" record.
+      // Clearing it means a parent that legitimately reverts to a document it
+      // supplied earlier (a "discard changes" button, say) still gets applied.
+      lastAppliedRef.current = null;
       onChange?.(json);
       const text = editor.getText();
       setWordCount(text.trim() ? text.trim().split(/\s+/).length : 0);
@@ -130,6 +147,79 @@ export function BlogEditor({
       },
     },
   });
+
+  // Sync a `content` prop that changed after mount into the document.
+  //
+  // TipTap reads `content` exactly once, when the editor is constructed.
+  // Anything that arrives later — a post body fetched from the API, or a
+  // different post opened without remounting this component — was previously
+  // dropped on the floor, leaving the editor holding a stale (usually empty)
+  // document that the autosave timer then wrote back over the real one.
+  //
+  // Re-entrancy is the whole difficulty here; the guards below, in order:
+  //
+  //  1. `lastEmittedRef` — when the user types, `onUpdate` fires, `onChange`
+  //     hands the JSON to the parent, the parent stores it, and it comes back
+  //     down as `content`. Pushing that echo back in would fight the user (and
+  //     it can arrive stale if the parent defers the update). It is also
+  //     crucial that this branch does NOT touch `lastSavedRef`: marking the
+  //     user's own keystrokes as "already saved" would silently disable
+  //     autosave altogether.
+  //
+  //  2. `lastAppliedRef` — TipTap normalises content on the way in: schema
+  //     defaults are materialised into `attrs`, unknown nodes are dropped,
+  //     whitespace-only text nodes are discarded. The parent here passes
+  //     `{ type: 'doc', content: post.content }` straight from Mongo, so
+  //     `editor.getJSON()` can legitimately differ in *shape* from the prop
+  //     even when the document is exactly right. A naive `getJSON() !== prop`
+  //     comparison would therefore stay true forever, re-running `setContent`
+  //     — and resetting the selection — on every render for as long as the
+  //     parent keeps passing that value. Remembering the raw payload we
+  //     accepted breaks that loop without needing to model TipTap's
+  //     normalisation. `onUpdate` clears it, so a parent that genuinely
+  //     reverts to a document it supplied earlier still gets that applied.
+  //
+  //  3. The `getJSON()` comparison — the cheap, exact case: prop and document
+  //     already agree, so there is nothing to push, but the autosave baseline
+  //     still has to be established.
+  //
+  // Known limitation: guard 1 recognises only the *most recent* emission, so a
+  // parent that defers or debounces `onChange` (rather than applying it
+  // synchronously, as the controlled-component contract and PostEditor both
+  // do) could hand back a payload that is stale relative to the document, and
+  // it would be applied. Distinguishing "stale echo" from "deliberate external
+  // revert" is not possible without a version stamp from the parent, so the
+  // synchronous contract is the supported one.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+
+    if (!content) {
+      // Uncontrolled usage. Nothing to reconcile, but the autosave baseline
+      // must still start at the document the editor was built with, or the
+      // first tick saves a document nobody edited.
+      if (lastSavedRef.current === '') {
+        lastSavedRef.current = JSON.stringify(editor.getJSON());
+      }
+      return;
+    }
+
+    const incoming = JSON.stringify(content);
+
+    if (incoming === lastEmittedRef.current) return;
+    if (incoming === lastAppliedRef.current) return;
+
+    lastAppliedRef.current = incoming;
+
+    if (incoming !== JSON.stringify(editor.getJSON())) {
+      // `false` suppresses the update emission. This is not a user edit, so it
+      // must not be echoed back out through `onChange`.
+      editor.commands.setContent(content, false);
+    }
+
+    // Whatever the document now holds came from the parent, not the user, so
+    // it is the new autosave baseline.
+    lastSavedRef.current = JSON.stringify(editor.getJSON());
+  }, [editor, content]);
 
   // Autosave
   useEffect(() => {

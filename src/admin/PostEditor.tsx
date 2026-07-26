@@ -140,7 +140,15 @@ export function PostEditor({ postId }: PostEditorProps) {
         contentHTML: html,
       }).then(() => {
         setLastSaved(new Date().toLocaleTimeString());
-      }).catch(() => {});
+      }).catch((err: unknown) => {
+        // A silently swallowed autosave is indistinguishable from a successful
+        // one: the user keeps typing believing their work is being persisted.
+        // Log it with the post id for diagnosis and surface it in the same
+        // banner manual saves use, so the failure is actionable.
+        const message = err instanceof Error ? err.message : String(err);
+        console.error(`[Next BlogPanel] Autosave failed for post ${postId}:`, err);
+        setError(`Autosave failed: ${message}. Your latest changes are not saved — use "Save Draft".`);
+      });
     },
     [postId, api]
   );

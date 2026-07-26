@@ -10,7 +10,12 @@ let mongo: MongoMemoryServer | undefined;
 // Tests that care about that refusal call resetConfig()/setConfig() themselves.
 setConfig({ basePath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog' });
 
+// Component tests run under the jsdom environment and never touch MongoDB;
+// spinning up a mongod for them costs seconds per file for nothing.
+const needsMongo = typeof window === 'undefined';
+
 beforeAll(async () => {
+  if (!needsMongo) return;
   mongo = await MongoMemoryServer.create();
   process.env.BLOGPANEL_MONGODB_URI = mongo.getUri();
   process.env.BLOGPANEL_MONGODB_DB = 'blogpanel_test';

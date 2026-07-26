@@ -1,6 +1,6 @@
 {
   "name": "next-blogpanel",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A drop-in blog engine for Next.js — admin panel, block editor, SEO, and media, all backed by your own MongoDB.",
   "license": "MIT",
   "author": "Santosh Patidar",
@@ -132,6 +132,7 @@
     "eslint": "^8.56.0",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^5.2.0",
+    "jsdom": "^29.1.1",
     "mongodb-memory-server": "^9.5.0",
     "tsup": "^8.0.0",
     "typescript": "^5.3.0",
