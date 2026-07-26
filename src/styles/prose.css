@@ -192,9 +192,16 @@
  * Trade-off: with `display: block` the row groups are wrapped in an anonymous
  * table box that shrink-to-fits, so a table narrower than the prose column no
  * longer stretches to fill it. Wide tables being unreadable is the worse
- * failure, and this is the standard CSS-only responsive-table recipe. */
+ * failure, and this is the standard CSS-only responsive-table recipe.
+ *
+ * `width: fit-content` is what keeps that trade-off cosmetic. Without it the
+ * block-level table box still fills the column while only the row groups
+ * shrink, framing an 84px table inside a 324px bordered rectangle with the
+ * cell rules stopping short of the border. Wide tables are unaffected —
+ * they still fill the column and scroll inside it. */
 .nbp-post-content table {
   display: block;
+  width: fit-content;
   overflow-x: auto;
   max-width: 100%;
   border-collapse: separate;
