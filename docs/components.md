@@ -261,16 +261,9 @@ The key never leaves the browser except as a Bearer header, and `sessionStorage`
 
 ### `SettingsPage`
 
-Also where scoped API tokens are generated and revoked. Tokens are shown in plaintext once, at creation, and only their hash is stored.
+Also where scoped API tokens are generated and revoked. The "Generate New Token" form has a **Role** selector (`admin` / `editor` / `author`) alongside the name field, defaulting to `author` — the least-privileged option, so provisioning an `admin` token requires deliberately choosing it rather than falling out of an unrelated default. The token list shows each existing token's role next to its name. Tokens are shown in plaintext once, at creation, and only their hash is stored.
 
-**Known gap: the "Generate New Token" form does not collect a role.** `POST /tokens` requires a `role` (`admin` \| `editor` \| `author`) in the request body as of 1.2.0 — see [api.md](api.md#tokens) — but this form still posts only `{ name }`. As shipped, generating a token from this form fails with a `400 VALIDATION_ERROR` ("role: Required"), and the token list does not display each existing token's role either. Until the form is updated, create role-scoped tokens directly against the API instead:
-
-```bash
-curl -X POST http://localhost:3000/api/blog/tokens \
-  -H "Authorization: Bearer $BLOGPANEL_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"CI Pipeline","role":"author"}'
-```
+(Earlier 1.2.0 pre-release builds shipped this form without the role selector at all — `POST /tokens` requires `role` in the request body with no default, so every "Generate New Token" click failed with a `400 VALIDATION_ERROR`. Fixed before release; see `tests/admin/SettingsPage.test.tsx` for the regression coverage.)
 
 ### `AuditLog`
 

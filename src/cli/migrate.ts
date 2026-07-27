@@ -192,12 +192,33 @@ export async function migrate(): Promise<void> {
   // worse than one running with the wrong retention window. `0` disables
   // expiry entirely for anyone who wants to keep every entry.
   const retentionDays = getConfig().audit?.retentionDays ?? 90;
-  if (retentionDays > 0) {
-    await db.collection('nbk_audit').createIndex(
-      { at: 1 },
-      { expireAfterSeconds: retentionDays * 86400 }
-    );
+  const desiredExpireAfterSeconds = retentionDays > 0 ? retentionDays * 86400 : undefined;
+
+  const auditCol = db.collection('nbk_audit');
+  const existingAuditIndexes = await auditCol.indexes().catch(() => []);
+  const existingTTLIndex = existingAuditIndexes.find((idx) => idx.key?.at === 1);
+
+  // A `retentionDays` that changed since the last `migrate()` run collides
+  // with the index it already created: MongoDB refuses to redefine
+  // `expireAfterSeconds` on an existing index of the same key pattern via
+  // `createIndex` (IndexOptionsConflict) rather than updating it in place, so
+  // re-running `migrate` after a legitimate config change used to throw here
+  // and abort before `ensureIndexes()` ran at all. Drop the stale index first
+  // so the create below (or, when retention is now disabled, simply not
+  // recreating it) always reflects the current config. Guarded exactly like
+  // the `r2Key_1` drop above: an index that is already gone — a concurrent
+  // run, a hand-dropped index — is not a failure.
+  if (existingTTLIndex && existingTTLIndex.expireAfterSeconds !== desiredExpireAfterSeconds) {
+    await auditCol.dropIndex(existingTTLIndex.name ?? 'at_1').catch(() => {});
+  }
+
+  if (desiredExpireAfterSeconds !== undefined) {
+    if (!existingTTLIndex || existingTTLIndex.expireAfterSeconds !== desiredExpireAfterSeconds) {
+      await auditCol.createIndex({ at: 1 }, { expireAfterSeconds: desiredExpireAfterSeconds });
+    }
     console.log(`  ✓ Audit TTL index ensured (retention: ${retentionDays} day(s))`);
+  } else if (existingTTLIndex) {
+    console.log('  ✓ Audit TTL index removed (retention disabled)');
   }
 
   await ensureIndexes();

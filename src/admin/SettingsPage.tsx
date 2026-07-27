@@ -3,10 +3,13 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useAdminApi, getApiBase } from './hooks';
 
+type TokenRole = 'admin' | 'editor' | 'author';
+
 interface TokenItem {
   _id: string;
   name: string;
   prefix: string;
+  role?: TokenRole;
   lastUsedAt?: string;
   createdAt: string;
 }
@@ -16,6 +19,10 @@ function ApiTokensSection() {
   const [tokens, setTokens] = useState<TokenItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [tokenName, setTokenName] = useState('');
+  // The least-privileged role is the deliberate default here: provisioning
+  // an `admin` token — one that can manage other tokens and settings — should
+  // require an operator to choose it, not fall out of an unrelated typo.
+  const [tokenRole, setTokenRole] = useState<TokenRole>('author');
   const [generating, setGenerating] = useState(false);
   const [newToken, setNewToken] = useState('');
   const [copied, setCopied] = useState(false);
@@ -43,9 +50,10 @@ function ApiTokensSection() {
     setGenerating(true);
     setError('');
     try {
-      const res = await api.post('/tokens', { name: tokenName.trim() });
+      const res = await api.post('/tokens', { name: tokenName.trim(), role: tokenRole });
       setNewToken(res.data.plainToken);
       setTokenName('');
+      setTokenRole('author');
       void fetchTokens();
     } catch (err: any) {
       setError(err.message || 'Failed to generate token');
@@ -90,7 +98,8 @@ function ApiTokensSection() {
       <h2 className="nbp-section-title">API Tokens</h2>
       <p style={{ color: 'var(--nbp-text-muted)', fontSize: '0.875rem', marginBottom: '1rem' }}>
         Generate tokens for external services (CI pipelines, automation tools, CMS integrations).
-        Tokens can access the API like the master key but cannot manage other tokens.
+        Each token has a role — Author, Editor or Admin — that governs what it can do; only Admin
+        tokens (and the master key) can manage other tokens.
       </p>
 
       {error && <div className="nbp-error" style={{ marginBottom: '1rem' }}>{error}</div>}
@@ -163,6 +172,18 @@ function ApiTokensSection() {
               autoFocus
             />
           </div>
+          <div>
+            <label className="nbp-label">Role</label>
+            <select
+              value={tokenRole}
+              onChange={(e) => setTokenRole(e.target.value as TokenRole)}
+              className="nbp-select"
+            >
+              <option value="author">Author — create &amp; edit own posts</option>
+              <option value="editor">Editor — manage all posts, categories &amp; media</option>
+              <option value="admin">Admin — everything, including settings &amp; tokens</option>
+            </select>
+          </div>
           <button onClick={handleGenerate} className="nbp-btn nbp-btn-primary" disabled={generating || !tokenName.trim()}>
             {generating ? 'Generating...' : 'Generate'}
           </button>
@@ -192,6 +213,7 @@ function ApiTokensSection() {
             <thead>
               <tr style={{ borderBottom: '2px solid var(--nbp-border)' }}>
                 <th style={{ textAlign: 'left', padding: '0.5rem 0.75rem', fontWeight: 600 }}>Name</th>
+                <th style={{ textAlign: 'left', padding: '0.5rem 0.75rem', fontWeight: 600 }}>Role</th>
                 <th style={{ textAlign: 'left', padding: '0.5rem 0.75rem', fontWeight: 600 }}>Key Prefix</th>
                 <th style={{ textAlign: 'left', padding: '0.5rem 0.75rem', fontWeight: 600 }}>Last Used</th>
                 <th style={{ textAlign: 'left', padding: '0.5rem 0.75rem', fontWeight: 600 }}>Created</th>
@@ -202,6 +224,7 @@ function ApiTokensSection() {
               {tokens.map((t) => (
                 <tr key={t._id} style={{ borderBottom: '1px solid var(--nbp-border)' }}>
                   <td style={{ padding: '0.5rem 0.75rem' }}>{t.name}</td>
+                  <td style={{ padding: '0.5rem 0.75rem', color: 'var(--nbp-text-muted)' }}>{t.role ?? 'admin'}</td>
                   <td style={{ padding: '0.5rem 0.75rem' }}>
                     <code style={{ fontFamily: 'var(--nbp-font-code)', fontSize: '0.813rem' }}>{t.prefix}...</code>
                   </td>

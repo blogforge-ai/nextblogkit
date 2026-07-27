@@ -134,4 +134,54 @@ describe('migrate — audit trail TTL index', () => {
 
     expect(second).toEqual(first);
   });
+
+  // A changed `retentionDays` between two `migrate()` runs used to collide
+  // with the existing TTL index: MongoDB refuses to redefine
+  // `expireAfterSeconds` on an already-existing index of the same key
+  // pattern (IndexOptionsConflict) rather than updating it in place, so the
+  // second `migrate()` threw — and because the audit-index step runs before
+  // `ensureIndexes()`, that failure skipped every other index too. These
+  // tests fail against that behaviour and pass once `migrate` detects the
+  // mismatch and drops/recreates the index itself.
+  it('changing retentionDays between two migrate() runs updates the index instead of failing', async () => {
+    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 90 } });
+    await migrate();
+
+    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 30 } });
+    await expect(migrate()).resolves.not.toThrow();
+
+    const db = await getDb();
+    const indexes = await db.collection('nbk_audit').indexes();
+    const idx = indexes.find((i) => i.key.at === 1);
+    expect(idx).toBeDefined();
+    expect(idx!.expireAfterSeconds).toBe(30 * 86400);
+    // Exactly one index on `at` — the stale one was dropped, not left
+    // alongside a second one under a different auto-generated name.
+    expect(indexes.filter((i) => i.key.at === 1)).toHaveLength(1);
+  });
+
+  it('a migrate() that runs after retentionDays changes still creates every other index (ensureIndexes is not skipped)', async () => {
+    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 90 } });
+    await migrate();
+
+    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 45 } });
+    await migrate();
+
+    const db = await getDb();
+    const postIndexes = await db.collection('nbk_posts').indexes();
+    expect(postIndexes.length).toBeGreaterThan(1); // more than just the default _id_ index
+  });
+
+  it('disabling retention (retentionDays: 0) after it was previously enabled drops the existing TTL index', async () => {
+    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 90 } });
+    await migrate();
+
+    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 0 } });
+    await migrate();
+
+    const db = await getDb();
+    const indexes = await db.collection('nbk_audit').indexes();
+    const idx = indexes.find((i) => i.key.at === 1);
+    expect(idx).toBeUndefined();
+  });
 });
