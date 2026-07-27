@@ -10,7 +10,14 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { POST, PUT, GET } from '../../src/api/posts';
-import { createCategory, createPost, updatePost, getCollection } from '../../src/lib/db';
+import {
+  createCategory,
+  createPost,
+  updatePost,
+  deletePost,
+  hardDeletePost,
+  getCollection,
+} from '../../src/lib/db';
 
 const API_KEY = 'test-api-key-that-is-at-least-32-characters-long';
 
@@ -201,6 +208,43 @@ describe('the library write functions normalise too, not just the route handlers
       seo: undefined,
     } as never);
     expect(post.categories).toEqual(['ai-search-discovery']);
+  });
+
+  it('hardDeletePost refreshes the count of the categories the post was in', async () => {
+    // Unreferenced today, so this is a trap being closed rather than a live
+    // bug: whoever wires up a hard delete inherits a postCount that counts a
+    // document that no longer exists.
+    const post = await createPost({
+      title: 'Hard deleted',
+      content: [],
+      categories: ['Engineering'],
+      tags: [],
+      status: 'published',
+    } as never);
+
+    const categories = await getCollection('nbk_categories');
+    expect((await categories.findOne({ slug: 'engineering' }))!.postCount).toBe(1);
+
+    await hardDeletePost(String(post._id));
+
+    expect((await categories.findOne({ slug: 'engineering' }))!.postCount).toBe(0);
+  });
+
+  it('deletePost (archive) refreshes the same counts', async () => {
+    const post = await createPost({
+      title: 'Archived',
+      content: [],
+      categories: ['Engineering'],
+      tags: [],
+      status: 'published',
+    } as never);
+
+    const categories = await getCollection('nbk_categories');
+    expect((await categories.findOne({ slug: 'engineering' }))!.postCount).toBe(1);
+
+    await deletePost(String(post._id));
+
+    expect((await categories.findOne({ slug: 'engineering' }))!.postCount).toBe(0);
   });
 
   it('updatePost resolves a name to its slug', async () => {

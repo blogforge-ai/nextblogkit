@@ -118,4 +118,28 @@ describe('the two JSON-LD paths must not drift', () => {
     const fromComponent = renderedBlogPostingLd({ siteName: SITE_NAME })!.isPartOf;
     expect(fromComponent).toEqual(fromLib);
   });
+
+  it('agrees on the name when nothing configures one', () => {
+    // The case a real install actually hits: BLOGPANEL_SITE_NAME unset and no
+    // siteName prop. Asserting equality only *after* siteName is passed hid a
+    // drift — the component fell back to a label derived from basePath while
+    // the library used the env default, so both paths emitted a Blog node with
+    // the same @id and different names.
+    delete process.env.BLOGPANEL_SITE_NAME;
+    resetEnvCache();
+
+    const fromLib = generateStructuredData(post).isPartOf;
+    const fromComponent = renderedBlogPostingLd()!.isPartOf;
+
+    expect(fromComponent).toEqual(fromLib);
+    expect(fromComponent.name).toBe('Blog');
+  });
+
+  it('agrees on the name for a non-default basePath with nothing configured', () => {
+    delete process.env.BLOGPANEL_SITE_NAME;
+    resetEnvCache();
+
+    const fromComponent = renderedBlogPostingLd({ basePath: '/articles' })!.isPartOf;
+    expect(fromComponent.name).toBe(generateStructuredData(post).isPartOf!.name);
+  });
 });

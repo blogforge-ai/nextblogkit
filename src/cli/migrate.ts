@@ -41,17 +41,34 @@ async function migrateCategories(): Promise<void> {
 
   const cursor = posts.find(
     { categories: { $exists: true, $ne: [] } },
-    { projection: { categories: 1 } }
+    // `slug` is projected only so a skipped document can be named by something
+    // an operator can actually look up, rather than by ObjectId alone.
+    { projection: { categories: 1, slug: 1 } }
   );
 
   let changedPosts = 0;
   let changedValues = 0;
   const unmatchedValues = new Set<string>();
   const unmatchedPosts = new Set<string>();
+  const skipped: string[] = [];
   const touched = new Set<string>();
 
   for await (const post of cursor) {
-    const before = (post.categories as string[]) || [];
+    // `categories` is *typed* as an array and the zod schema cannot produce
+    // anything else — but a migration exists precisely for data written before
+    // the current rules, by hand, or by a foreign importer, so the type is not
+    // evidence here. Trusting it meant a bare string was iterated character by
+    // character and written back as ["f","o"], destroying the original, and
+    // then threw and aborted the entire run. Anything that is not an array is
+    // reported and left completely untouched: this pass cannot know what the
+    // author meant by it, and a migration must never be the thing that
+    // destroys the evidence.
+    if (!Array.isArray(post.categories)) {
+      skipped.push(String(post.slug || post._id));
+      continue;
+    }
+
+    const before = post.categories as string[];
     const { categories: after, unmatched } = resolveCategorySlugs(before, refs);
 
     for (const value of unmatched) {
@@ -79,6 +96,20 @@ async function migrateCategories(): Promise<void> {
     console.log(
       `  ✓ Normalised categories on ${changedPosts} post(s): ${changedValues} value(s) resolved to a category slug`
     );
+  }
+
+  if (skipped.length > 0) {
+    console.log(
+      `  ⚠ Skipped ${skipped.length} post(s) whose \`categories\` field is not an array — left exactly as they are:`
+    );
+    console.log(`    ${skipped.join(', ')}`);
+    console.log(
+      `    Nothing here can be resolved without guessing what the value was meant to be, and`
+    );
+    console.log(
+      `    rewriting it would destroy the only copy. Fix these documents by hand, then run this`
+    );
+    console.log(`    command again.`);
   }
 
   if (unmatchedValues.size > 0) {

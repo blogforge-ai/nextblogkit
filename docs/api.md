@@ -143,6 +143,8 @@ npx next-blogpanel migrate
 
 The migration converts stored names to slugs, leaves already-slug values and unmatched values untouched, reports both, and recomputes `postCount` for every category involved. It is idempotent — running it twice changes nothing — and safe to run on a database that never had the problem.
 
+A document whose `categories` field is not an array at all (legacy data, a hand edit, a foreign importer) is reported and **skipped untouched** — the migration will not guess at what it was meant to be, and one such document does not stop the run.
+
 ### `postCount`
 
 `Category.postCount` is the number of **published** posts in that category. It is refreshed on every post create, update and delete, and recomputed from scratch by `next-blogpanel migrate`. Categories a post joins *and* leaves are both refreshed, and a refresh that fails is logged rather than failing the write it follows — run the migration to repair.

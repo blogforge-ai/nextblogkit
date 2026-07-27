@@ -277,7 +277,18 @@ export async function deletePost(id: string): Promise<boolean> {
 
 export async function hardDeletePost(id: string): Promise<boolean> {
   const col = await getCollection('nbk_posts');
-  const result = await col.deleteOne({ _id: new ObjectId(id) });
+  const objectId = new ObjectId(id);
+  const existing = await col.findOne({ _id: objectId });
+  const result = await col.deleteOne({ _id: objectId });
+
+  // Same reason as `deletePost`: the document is gone from every count that
+  // included it. Nothing calls this today, which is exactly why it is wired up
+  // now — whoever adds a hard-delete route inherits correct counts instead of
+  // a category listing that counts a post that no longer exists.
+  if (result.deletedCount > 0) {
+    await refreshCategoryCounts((existing?.categories as string[]) || []);
+  }
+
   return result.deletedCount > 0;
 }
 

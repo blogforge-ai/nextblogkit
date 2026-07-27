@@ -141,6 +141,78 @@ describe('migrate — category names to slugs', () => {
     expect(await postCount('engineering')).toBe(1);
   });
 
+  it('leaves a malformed categories field byte-identical and still completes the run', async () => {
+    // `categories` is typed as an array and the zod schema cannot produce
+    // anything else — but legacy data, hand-edited documents and foreign
+    // importers can, and old data is exactly what a migration exists to
+    // handle. Trusting the type here iterated a bare string character by
+    // character, wrote ["f","o"] over the original, and then threw
+    // `before.filter is not a function` — corrupting the document and
+    // aborting the whole migration before postCount and ensureIndexes.
+    const db = await getDb();
+    await db.collection('nbk_categories').insertMany(CATEGORIES.map((c) => ({ ...c })));
+    await db.collection('nbk_posts').insertMany([
+      { title: 'String', slug: 'string-cats', status: 'published', categories: 'foo' },
+      { title: 'Object', slug: 'object-cats', status: 'published', categories: { a: 1 } },
+      { title: 'Null', slug: 'null-cats', status: 'published', categories: null },
+      { title: 'Number', slug: 'number-cats', status: 'published', categories: 42 },
+      { title: 'Valid', slug: 'valid-cats', status: 'published', categories: ['Engineering'] },
+    ]);
+
+    const before = await db.collection('nbk_posts').find({}).sort({ slug: 1 }).toArray();
+
+    await migrate();
+
+    // The valid post still migrates — one bad document must not cost the rest.
+    expect(await postCategories('valid-cats')).toEqual(['engineering']);
+
+    // The malformed ones come through untouched, not "repaired" into an array.
+    for (const slug of ['string-cats', 'object-cats', 'null-cats', 'number-cats']) {
+      const original = before.find((d) => d.slug === slug)!;
+      const now = await db.collection('nbk_posts').findOne({ slug });
+      expect(now).toEqual(original);
+    }
+
+    // The run completed: postCount was recomputed and the indexes were built.
+    expect(await postCount('engineering')).toBe(1);
+    const indexes = await db.collection('nbk_posts').indexes();
+    expect(indexes.some((i) => i.key.slug === 1)).toBe(true);
+  });
+
+  it('reports the documents it skipped so an operator can go and look', async () => {
+    const db = await getDb();
+    await db.collection('nbk_categories').insertMany(CATEGORIES.map((c) => ({ ...c })));
+    await db.collection('nbk_posts').insertOne({
+      title: 'String',
+      slug: 'string-cats',
+      status: 'published',
+      categories: 'foo',
+    });
+
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await migrate();
+    const output = log.mock.calls.map((c) => c.join(' ')).join('\n');
+
+    expect(output).toMatch(/skipped/i);
+    expect(output).toContain('string-cats');
+  });
+
+  it('is still idempotent with malformed documents present', async () => {
+    const db = await getDb();
+    await db.collection('nbk_categories').insertMany(CATEGORIES.map((c) => ({ ...c })));
+    await db.collection('nbk_posts').insertMany([
+      { title: 'String', slug: 'string-cats', status: 'published', categories: 'foo' },
+      { title: 'Valid', slug: 'valid-cats', status: 'published', categories: ['Engineering'] },
+    ]);
+
+    await migrate();
+    const first = await db.collection('nbk_posts').find({}).sort({ slug: 1 }).toArray();
+    await migrate();
+    const second = await db.collection('nbk_posts').find({}).sort({ slug: 1 }).toArray();
+
+    expect(second).toEqual(first);
+  });
+
   it('leaves posts alone when no categories are defined at all', async () => {
     const db = await getDb();
     await db.collection('nbk_posts').insertOne({

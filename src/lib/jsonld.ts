@@ -15,6 +15,21 @@
 import { absoluteUrl } from './url';
 
 /**
+ * Fallback name for the `Blog` node when nothing configures one.
+ *
+ * Lives here, and is imported by `./config` as the default for
+ * `BLOGPANEL_SITE_NAME`, so the two JSON-LD paths cannot disagree about it.
+ * They did: `generateStructuredData()` read the env default while
+ * `BlogPostPage` — which cannot read server-only env vars — fell back to a
+ * label derived from `basePath`, so an install with a `/articles` blog and no
+ * `BLOGPANEL_SITE_NAME` emitted two `Blog` nodes sharing one `@id` with
+ * different names. The dependency runs this way (leaf → consumer) because
+ * this module must stay importable from a client module graph, and `./config`
+ * is not.
+ */
+export const DEFAULT_BLOG_NAME = 'Blog';
+
+/**
  * The parent publication a `BlogPosting` belongs to.
  *
  * `mainEntityOfPage` says which page *is* this post. `isPartOf` says which
@@ -42,7 +57,7 @@ export interface BlogNode {
 export function blogNode(
   basePath: string,
   siteUrl: string | null | undefined,
-  name: string
+  name?: string | null
 ): BlogNode | undefined {
   const id = absoluteUrl(
     basePath || '/',
@@ -51,5 +66,7 @@ export function blogNode(
   );
   if (!id) return undefined;
 
-  return { '@type': 'Blog', '@id': id, name };
+  // The fallback is applied here rather than by each caller, so that a caller
+  // that has no name to give cannot invent a different one.
+  return { '@type': 'Blog', '@id': id, name: (name || '').trim() || DEFAULT_BLOG_NAME };
 }

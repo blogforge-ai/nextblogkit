@@ -28,12 +28,26 @@ Renders a full post: breadcrumbs, header, cover image, body, table of contents, 
 | `showReadingProgress` | boolean | `true` | |
 | `basePath` | string | `'/blog'` | Blog URL prefix, used for every link the page builds |
 | `siteUrl` | string | `''` | Site origin, e.g. `https://example.com`. Only used to absolutise the JSON-LD URLs |
-| `siteName` | string | derived from `basePath` | Publication name for the JSON-LD `isPartOf` node |
+| `siteName` | string | `'Blog'` | Publication name for the JSON-LD `isPartOf` node. Pass `BLOGPANEL_SITE_NAME` |
 | `categories` | `{ name, slug }[]` | — | The blog's categories, for slug → name labels. Pass `listCategories()` |
 | `className` | string | `''` | |
 | `slots` | `BlogPostSlots` | — | |
 
-The `BlogPosting` links to its parent blog with `isPartOf` — a `Blog` node whose `@id` is `siteUrl` + `basePath` and whose `name` is `siteName` (falling back to the label derived from `basePath`). That is the property that tells search engines and AI crawlers the post belongs to a publication rather than being a loose page. It is emitted by `generateStructuredData()` too, from the same builder, so the two paths cannot drift. Without a `siteUrl` the property is omitted rather than emitted with a relative `@id`.
+The `BlogPosting` links to its parent blog with `isPartOf` — a `Blog` node whose `@id` is `siteUrl` + `basePath` and whose `name` is `siteName`. That is the property that tells search engines and AI crawlers the post belongs to a publication rather than being a loose page. It is emitted by `generateStructuredData()` too, from the same builder, so the two paths cannot drift. Without a `siteUrl` the property is omitted rather than emitted with a relative `@id`.
+
+Pass `siteName` alongside `siteUrl`. Both come from env vars this component cannot read itself, and `generateStructuredData()` names the same blog from `BLOGPANEL_SITE_NAME` — so if you use both paths and only configure one of them, you publish two `Blog` nodes with the same `@id` and different names:
+
+```tsx
+<BlogPostPage
+  post={post}
+  basePath="/blog"
+  siteUrl={process.env.BLOGPANEL_SITE_URL}
+  siteName={process.env.BLOGPANEL_SITE_NAME}
+  categories={categories}
+/>
+```
+
+Omitting it falls back to `"Blog"` — the same default `BLOGPANEL_SITE_NAME` has, so the two paths still agree — and *not* to the breadcrumb label derived from `basePath`, which would not.
 
 Pass `siteUrl` if you want the emitted JSON-LD to be valid for crawlers. `BlogPostPage` has no `'use client'` directive of its own — it's a Server Component — but it's exported from the same `next-blogpanel/components` barrel as client components like `BlogSearch` and `ShareButtons`, and this package doesn't control which context a consuming app renders it from. Reading `BLOGPANEL_SITE_URL` internally would break the moment it's rendered from a client module graph, since server-only variables are never inlined into the browser bundle — so it's a prop instead. The default GridFS image URL is also root-relative. Without `siteUrl` the `image` property is omitted rather than emitted as a path nothing can resolve, and `@id`/breadcrumb items stay relative:
 

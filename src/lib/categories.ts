@@ -87,26 +87,25 @@ export function resolveCategorySlugs(
   values: readonly string[] | null | undefined,
   categories: readonly CategoryRef[] | null | undefined
 ): ResolvedCategories {
-  const list = categories || [];
+  // Sorted, so a normalised-key collision resolves the same way whatever order
+  // the categories were read in — see `orderedRefs`.
+  const list = orderedRefs(categories);
   const bySlug = new Map<string, string>();
   const byKey = new Map<string, string>();
 
   for (const category of list) {
-    if (!category?.slug) continue;
     if (!bySlug.has(category.slug)) bySlug.set(category.slug, category.slug);
   }
   // Names first, then slugs, so a name match wins a normalised-key collision
   // with some *other* category's slug; an exact slug match is already settled
   // above and never reaches this map.
   for (const category of list) {
-    if (!category?.slug) continue;
     if (category.name) {
       const key = normalizeCategoryKey(category.name);
       if (!byKey.has(key)) byKey.set(key, category.slug);
     }
   }
   for (const category of list) {
-    if (!category?.slug) continue;
     const key = normalizeCategoryKey(category.slug);
     if (!byKey.has(key)) byKey.set(key, category.slug);
   }
@@ -127,6 +126,24 @@ export function resolveCategorySlugs(
   }
 
   return { categories: resolved, unmatched };
+}
+
+/**
+ * Categories in a fixed order, so resolution never depends on collection order.
+ *
+ * It otherwise would: `resolvePostCategories` reads `find({})` with no sort at
+ * all, and `listCategories` sorts by `{ order: 1 }` — which is not unique and
+ * leaves ties to whatever the storage engine returns. Two categories whose
+ * names normalise identically (`Tech` / `tech`) then resolved to different
+ * slugs on different runs of the same input, and this resolver's output is
+ * written to the database. Sorting by slug — unique by index — makes the
+ * answer a property of the data rather than of the read.
+ */
+function orderedRefs(categories: readonly CategoryRef[] | null | undefined): CategoryRef[] {
+  return (categories || [])
+    .filter((category) => category && category.slug)
+    .slice()
+    .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
 }
 
 /** True for a value shaped like a generated slug: lowercase, digits, single hyphens/underscores. */
@@ -164,17 +181,18 @@ export function categoryLabel(
   value: string,
   categories?: readonly CategoryRef[] | null
 ): string {
-  const list = categories || [];
+  // Same ordering as the write side: a label must not depend on read order
+  // either, or two pages rendered from differently-sorted queries disagree.
+  const list = orderedRefs(categories);
 
-  const exact = list.find((category) => category?.slug === value);
+  const exact = list.find((category) => category.slug === value);
   if (exact) return exact.name || value;
 
   const key = normalizeCategoryKey(value);
   const loose = list.find(
     (category) =>
-      category &&
-      (normalizeCategoryKey(category.name || '') === key ||
-        normalizeCategoryKey(category.slug || '') === key)
+      normalizeCategoryKey(category.name || '') === key ||
+      normalizeCategoryKey(category.slug || '') === key
   );
   if (loose) return loose.name || value;
 

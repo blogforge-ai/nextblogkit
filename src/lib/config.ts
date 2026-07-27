@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { BlogPanelConfig, BlogPanelUserConfig } from './types';
 import { DEFAULT_MAX_IMAGE_SIZE, DEFAULT_MAX_UPLOAD_SIZE } from './limits';
+import { DEFAULT_BLOG_NAME } from './jsonld';
 
 const envSchema = z.object({
   // Required
@@ -37,7 +38,9 @@ const envSchema = z.object({
 
   // Optional — Site info (defaults provided)
   BLOGPANEL_SITE_URL: z.string().optional().default(''),
-  BLOGPANEL_SITE_NAME: z.string().optional().default('Blog'),
+  // Default shared with the JSON-LD `Blog` node's own fallback, so a component
+  // that cannot read this variable still names the blog identically.
+  BLOGPANEL_SITE_NAME: z.string().optional().default(DEFAULT_BLOG_NAME),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

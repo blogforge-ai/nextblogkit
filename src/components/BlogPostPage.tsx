@@ -128,7 +128,13 @@ export function BlogPostPage({
   // two inline copies of it would drift. Omitted entirely when siteUrl is
   // unknown — an `@id` is meant to be resolved and matched on, so a relative
   // one is invalid rather than approximate.
-  const isPartOf = blogNode(basePath, siteUrl, siteName || blogLabel);
+  // No `|| blogLabel` fallback: the name has to match what
+  // `generateStructuredData()` emits for the same install, and that reads
+  // BLOGPANEL_SITE_NAME (whose own default is DEFAULT_BLOG_NAME). Deriving
+  // "Articles" from basePath here made the two paths disagree. blogLabel is
+  // still the right answer for the breadcrumb, which is a UI label, not an
+  // identifier shared with another document.
+  const isPartOf = blogNode(basePath, siteUrl, siteName);
 
   // Build JSON-LD structured data
   const blogPostingLd = {

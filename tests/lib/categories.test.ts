@@ -103,6 +103,37 @@ describe('resolveCategorySlugs', () => {
     });
   });
 
+  it('resolves a normalised-name collision the same way whatever order the categories arrive in', () => {
+    // `resolvePostCategories` reads find({}) unsorted and `listCategories`
+    // sorts by { order: 1 } with no tiebreaker, so collection order is not
+    // stable. A resolver whose answer depends on it writes different values to
+    // the database on different runs of the same input.
+    const forward = [
+      { name: 'Tech', slug: 'tech-a' },
+      { name: 'tech', slug: 'tech-b' },
+    ];
+    const reversed = [...forward].reverse();
+
+    expect(resolveCategorySlugs(['Tech'], forward).categories).toEqual(
+      resolveCategorySlugs(['Tech'], reversed).categories
+    );
+    expect(resolveCategorySlugs(['TECH'], forward).categories).toEqual(
+      resolveCategorySlugs(['TECH'], reversed).categories
+    );
+    // Deterministic *and* specified: lowest slug wins.
+    expect(resolveCategorySlugs(['Tech'], reversed).categories).toEqual(['tech-a']);
+  });
+
+  it('still lets an exact slug win over a colliding name, in either order', () => {
+    const forward = [
+      { name: 'Tech', slug: 'tech-a' },
+      { name: 'tech', slug: 'tech-b' },
+    ];
+    const reversed = [...forward].reverse();
+    expect(resolveCategorySlugs(['tech-b'], forward).categories).toEqual(['tech-b']);
+    expect(resolveCategorySlugs(['tech-b'], reversed).categories).toEqual(['tech-b']);
+  });
+
   it('is idempotent — re-resolving its own output changes nothing', () => {
     const once = resolveCategorySlugs(['AI Search & Discovery', 'Ghost'], CATEGORIES);
     const twice = resolveCategorySlugs(once.categories, CATEGORIES);
@@ -130,6 +161,15 @@ describe('categoryLabel', () => {
   it('humanises a slug when no catalogue is available', () => {
     expect(categoryLabel('ai-search-discovery')).toBe('Ai Search Discovery');
     expect(categoryLabel('engineering', [])).toBe('Engineering');
+  });
+
+  it('labels a normalised-name collision the same way whatever order the categories arrive in', () => {
+    const forward = [
+      { name: 'Tech', slug: 'tech-a' },
+      { name: 'tech', slug: 'tech-b' },
+    ];
+    const reversed = [...forward].reverse();
+    expect(categoryLabel('TECH', forward)).toBe(categoryLabel('TECH', reversed));
   });
 
   it('renders a non-slug value verbatim rather than mangling it', () => {
