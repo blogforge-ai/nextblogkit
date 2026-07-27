@@ -1,5 +1,5 @@
 import { createApiToken, listApiTokens, deleteApiToken } from '../lib/db';
-import { CreateApiTokenSchema } from '../lib/types';
+import { CreateTokenSchema } from '../lib/types';
 import { jsonSuccess, jsonError, requireAuth, getSearchParams } from './middleware';
 
 export async function GET(request: Request) {
@@ -31,14 +31,14 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const parsed = CreateApiTokenSchema.safeParse(body);
+    const parsed = CreateTokenSchema.safeParse(body);
 
     if (!parsed.success) {
       const errors = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
       return jsonError('VALIDATION_ERROR', errors.join('; '));
     }
 
-    const { token, plainToken } = await createApiToken(parsed.data.name);
+    const { token, plainToken } = await createApiToken(parsed.data.name, parsed.data.role);
     return jsonSuccess({ ...token, plainToken }, undefined, 201);
   } catch (error) {
     console.error('[blogpanel] POST /tokens error:', error);

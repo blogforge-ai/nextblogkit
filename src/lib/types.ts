@@ -401,6 +401,11 @@ export const CreateApiTokenSchema = z.object({
   name: z.string().min(1, 'Token name is required').max(100),
 });
 
+export const CreateTokenSchema = z.object({
+  name: z.string().min(1),
+  role: z.enum(['admin', 'editor', 'author']),
+});
+
 export interface ApiToken {
   _id: ObjectId;
   name: string;
@@ -408,6 +413,7 @@ export interface ApiToken {
   prefix: string;
   lastUsedAt?: Date;
   createdAt: Date;
+  /** Absent on tokens created before 1.2.0; treated as 'admin'. See migrate.ts. */
   role?: Role;
 }
 

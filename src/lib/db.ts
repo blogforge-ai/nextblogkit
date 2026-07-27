@@ -14,6 +14,7 @@ import type {
   PostListQuery,
   MediaListQuery,
 } from './types';
+import type { Role } from './permissions';
 import { generateSlug, ensureUniqueSlug } from './slug';
 import { calculateReadingTime, countWords, extractTextFromBlocks } from './reading-time';
 import {
@@ -779,7 +780,10 @@ function hashToken(plain: string): string {
   return createHash('sha256').update(plain).digest('hex');
 }
 
-export async function createApiToken(name: string): Promise<{ token: ApiToken; plainToken: string }> {
+export async function createApiToken(
+  name: string,
+  role: Role = 'admin'
+): Promise<{ token: ApiToken; plainToken: string }> {
   const col = await getCollection('nbk_api_tokens');
   const plainToken = 'nbk_' + randomBytes(24).toString('hex');
   const tokenHash = hashToken(plainToken);
@@ -791,6 +795,7 @@ export async function createApiToken(name: string): Promise<{ token: ApiToken; p
     tokenHash,
     prefix,
     createdAt: now,
+    role,
   };
 
   const result = await col.insertOne(doc);

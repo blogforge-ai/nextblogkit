@@ -170,6 +170,18 @@ export async function migrate(): Promise<void> {
   // 1.0.x → 1.1.0: category names stored in post.categories become slugs.
   await migrateCategories();
 
+  // 1.1.x → 1.2.0: API tokens gain a role. Pre-1.2.0 tokens had unrestricted
+  // access to every non-master route, so backfilling anything other than
+  // 'admin' here would silently strip privileges from every deployment on
+  // upgrade — including the content pipeline that is this package's primary
+  // API consumer. 'admin' preserves existing behaviour; it does not escalate it.
+  const tokens = db.collection('nbk_api_tokens');
+  const unroled = await tokens.countDocuments({ role: { $exists: false } });
+  if (unroled > 0) {
+    await tokens.updateMany({ role: { $exists: false } }, { $set: { role: 'admin' } });
+    console.log(`  ✓ Backfilled ${unroled} API token(s) to role 'admin'`);
+  }
+
   await ensureIndexes();
   console.log('  ✓ Indexes created');
   console.log('');
