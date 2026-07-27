@@ -192,6 +192,22 @@ describe('migrate — audit trail TTL index', () => {
     expect(idx).toBeUndefined();
   });
 
+  it('never lets the default overwrite a window that was explicitly set', async () => {
+    // Guarded end-to-end through the real binary in tests/cli/migrate-cli.test.ts;
+    // pinned here too because this is the branch, not the plumbing.
+    setRetention('1825');
+    await migrate();
+
+    setRetention(undefined);
+    await migrate();
+
+    const db = await getDb();
+    const indexes = await db.collection('nbk_audit').indexes();
+    const idx = indexes.find((i) => i.key.at === 1);
+    expect(idx!.expireAfterSeconds).toBe(1825 * 86400);
+    expect(indexes.filter((i) => i.key.at === 1)).toHaveLength(1);
+  });
+
   it('refuses a value it cannot parse rather than silently applying the default', async () => {
     setRetention('ninety');
 

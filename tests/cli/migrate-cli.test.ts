@@ -250,6 +250,83 @@ describe('npx next-blogpanel migrate — audit retention', () => {
   });
 });
 
+/**
+ * The failure that rejecting `--retention-days` was supposed to avoid, and
+ * which an environment variable makes less likely without making impossible:
+ * the operator's window is configured in one place (a `.env.local`, a
+ * deployment's variable set) and `migrate` also runs somewhere that does not
+ * carry it — a CI step, a one-off container, a colleague's laptop. That run
+ * resolves the built-in default, and if it is allowed to reconcile the index
+ * to it, MongoDB's TTL monitor deletes everything past 90 days within about a
+ * minute. Exit code 0, no error, nothing to restore from.
+ */
+describe('npx next-blogpanel migrate — a default never overwrites a chosen window', () => {
+  it('leaves a wider stored window alone when the variable is not set, and says why', async () => {
+    expect(
+      (await runCli(['migrate'], { env: { BLOGPANEL_AUDIT_RETENTION_DAYS: '1825' } })).status
+    ).toBe(0);
+    expect((await ttlIndex())!.expireAfterSeconds).toBe(1825 * 86400);
+
+    // The CI/container run: same database, no variable.
+    const result = await runCli(['migrate']);
+
+    expect(result.status, result.output).toBe(0);
+    // Five years of audit history still expires in five years, not in 90 days.
+    expect((await ttlIndex())!.expireAfterSeconds).toBe(1825 * 86400);
+    expect(result.output).toContain('left unchanged');
+    expect(result.output).toContain('1825');
+    expect(result.output).toContain('BLOGPANEL_AUDIT_RETENTION_DAYS');
+    // And it must not claim to have ensured the default it did not apply.
+    expect(result.output).not.toContain('retention: 90 day(s)');
+  });
+
+  it('leaves a narrower stored window alone too — a default is not an instruction either way', async () => {
+    expect(
+      (await runCli(['migrate'], { env: { BLOGPANEL_AUDIT_RETENTION_DAYS: '7' } })).status
+    ).toBe(0);
+
+    const result = await runCli(['migrate']);
+
+    expect(result.status, result.output).toBe(0);
+    expect((await ttlIndex())!.expireAfterSeconds).toBe(7 * 86400);
+    expect(result.output).toContain('left unchanged');
+  });
+
+  it('still narrows when the operator asks for it explicitly', async () => {
+    // The other half: an explicitly set value is a human decision and must
+    // keep working, including when it deletes history.
+    expect(
+      (await runCli(['migrate'], { env: { BLOGPANEL_AUDIT_RETENTION_DAYS: '1825' } })).status
+    ).toBe(0);
+
+    const result = await runCli(['migrate'], { env: { BLOGPANEL_AUDIT_RETENTION_DAYS: '7' } });
+
+    expect(result.status, result.output).toBe(0);
+    expect((await ttlIndex())!.expireAfterSeconds).toBe(7 * 86400);
+    expect(result.output).not.toContain('left unchanged');
+  });
+
+  it('is silent and unchanged when the stored window already equals the default', async () => {
+    expect(
+      (await runCli(['migrate'], { env: { BLOGPANEL_AUDIT_RETENTION_DAYS: '90' } })).status
+    ).toBe(0);
+
+    const result = await runCli(['migrate']);
+
+    expect(result.status, result.output).toBe(0);
+    expect((await ttlIndex())!.expireAfterSeconds).toBe(90 * 86400);
+    expect(result.output).not.toContain('left unchanged');
+  });
+
+  it('still creates a missing index from the default — the guard only protects what exists', async () => {
+    const result = await runCli(['migrate']);
+
+    expect(result.status, result.output).toBe(0);
+    expect((await ttlIndex())!.expireAfterSeconds).toBe(90 * 86400);
+    expect(result.output).not.toContain('left unchanged');
+  });
+});
+
 describe('npx next-blogpanel migrate — the config-file trap', () => {
   it('warns when next-blogpanel.config.ts sets retentionDays, which the CLI cannot read', async () => {
     const cwd = scratchCwd();
@@ -283,6 +360,24 @@ describe('npx next-blogpanel migrate — the config-file trap', () => {
     expect(result.status, result.output).toBe(0);
     expect(result.output).not.toContain('cannot read');
     expect((await ttlIndex())!.expireAfterSeconds).toBe(30 * 86400);
+  });
+
+  it('keeps looking past a config file that says nothing about retention', async () => {
+    // The scan used to `return` on the first candidate filename it found,
+    // so a silent next-blogpanel.config.ts sitting beside a .js config that
+    // does set retentionDays produced no warning at all.
+    const cwd = scratchCwd();
+    writeFileSync(join(cwd, 'next-blogpanel.config.ts'), `export default { basePath: '/blog' };\n`);
+    writeFileSync(
+      join(cwd, 'next-blogpanel.config.js'),
+      `module.exports = { audit: { retentionDays: 0 } };\n`
+    );
+
+    const result = await runCli(['migrate'], { cwd });
+
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain('next-blogpanel.config.js');
+    expect(result.output).toContain('BLOGPANEL_AUDIT_RETENTION_DAYS');
   });
 
   it('does not warn about a config file that says nothing about retention', async () => {

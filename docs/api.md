@@ -351,11 +351,30 @@ An entry looks like:
 | `posts:update:own` | An `author` updated a post they own. This is not a grantable permission and does not appear in the roles table — an author reaches `PUT /posts` through the ownership check (`canEditPost`), never through `posts:update:any`, which `author` is explicitly denied. |
 | everything else | Identical to the permission the request was gated on: `posts:create`, `posts:update:any`, `posts:delete`, `categories:write`, `media:upload`, `media:delete`, `settings:write`, `tokens:write`. |
 
-Recording an author's edit as `posts:update:any` would put an action against a principal the permission matrix refuses it, and an admin reading the trail would reasonably conclude the matrix had been bypassed. If you filter or alert on `action`, treat it as a superset of the permission names (`AuditAction` in the type exports), not as `Action`.
+Recording an author's edit as `posts:update:any` would put an action against a principal the permission matrix refuses it, and an admin reading the trail would reasonably conclude the matrix had been bypassed. If you filter or alert on `action`, treat it as a superset of the permission names — `import type { AuditAction } from 'next-blogpanel'` — not as `Action`.
 
 **Writing an audit entry is best-effort.** If the write itself fails — the database is briefly unreachable, for instance — the mutation it is logging still succeeds; the failure is logged to the server console, not surfaced to the caller. A successful `POST /posts` is never turned into a `500` because the audit trail couldn't be updated.
 
 **Entries expire.** How long they are kept is the `BLOGPANEL_AUDIT_RETENTION_DAYS` environment variable (default 90 days; `0` keeps everything forever), applied as a MongoDB TTL index by `next-blogpanel migrate`. It is an environment variable and *not* a key in `next-blogpanel.config.ts`, because `migrate` runs as its own process and cannot read that file — see [configuration.md](configuration.md#audit-retention).
+
+## Known limitations
+
+### `page` and `limit` are unclamped on `GET /posts` and `GET /media`
+
+Both endpoints pass `?page=` and `?limit=` straight through to MongoDB without bounds. Two consequences, on `/api/blog/posts` and `/api/blog/media` alike:
+
+| Request | What happens |
+|---|---|
+| `?page=-1` | Produces a negative `skip`, which MongoDB rejects. Surfaces as a `500` with `INTERNAL_ERROR`. |
+| `?limit=0` | `.limit(0)` means *unbounded* to MongoDB, so the response contains the entire collection in one payload, with `meta.totalPages` serialised as `null` (it is `Infinity`). |
+
+**`GET /posts` is public** — it takes no credential at all — so both are reachable unauthenticated. `GET /media` requires auth. Neither discloses anything a caller could not already read through normal paging; the concern is the `500` and the unbounded response, which is a resource-exhaustion vector on a public endpoint.
+
+This is present unchanged in 1.1.1 and is not new in 1.2.0. It is **not** fixed here because clamping `limit` is a behaviour change for any existing integration that pages with a large explicit value (`?limit=500` returns 500 posts today), so it needs a maximum chosen deliberately, tests, and a release note rather than a quiet clamp in a patch. Planned for a following release.
+
+`GET /audit` is already clamped — `page` to `>= 1`, `limit` to `1…100` — because that route is new in 1.2.0 and has no integration to break. See [Audit](#audit).
+
+Until this is fixed, put a bound in front of the public route if that matters for your deployment: a `limit` cap in a reverse proxy or middleware, or rate limiting on `/api/blog/posts`.
 
 ## Sitemap and RSS
 
@@ -389,6 +408,7 @@ import { generateMetaTags, generateStructuredData, generateFAQStructuredData, ge
 import { calculateSEOScore, generateSitemap, generateRSSFeed } from 'next-blogpanel';
 import { renderBlocksToHTML, extractHeadings, extractFAQItems } from 'next-blogpanel';
 import type { BlogPost, Category, Media, BlogPanelConfig, ApiResponse, SEOScore } from 'next-blogpanel';
+import type { AuditEntry, AuditAction, AuditListQuery } from 'next-blogpanel';
 
 // Permissions and audit
 import { can, canEditPost } from 'next-blogpanel';

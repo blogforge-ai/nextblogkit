@@ -137,5 +137,6 @@ export type {
   SEOCheckStatus,
   SEOOverallScore,
   AuditEntry,
+  AuditAction,
   AuditListQuery,
 } from './lib/types';

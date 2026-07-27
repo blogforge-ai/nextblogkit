@@ -2,7 +2,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getDb, ensureIndexes } from '../lib/db';
 import { resolveCategorySlugs, type CategoryRef } from '../lib/categories';
-import { AUDIT_RETENTION_ENV_VAR, resolveAuditRetentionDays } from '../lib/config';
+import {
+  AUDIT_RETENTION_ENV_VAR,
+  DEFAULT_AUDIT_RETENTION_DAYS,
+  resolveAuditRetentionDays,
+} from '../lib/config';
 
 /**
  * Config filenames `init` may have written, newest-first by preference.
@@ -42,9 +46,13 @@ function warnIfConfigFileSetsRetention(cwd: string): void {
     try {
       source = readFileSync(path, 'utf-8');
     } catch {
-      return; // Unreadable is not this function's problem to report.
+      continue; // Unreadable is not this function's problem to report.
     }
-    if (!/\bretentionDays\b/.test(source)) return;
+    // `continue`, not `return`: a project can hold more than one of these
+    // filenames (a stub `next-blogpanel.config.ts` beside a real
+    // `next-blogpanel.config.js`, say), and stopping at the first one that
+    // happens to say nothing about retention would miss the one that does.
+    if (!/\bretentionDays\b/.test(source)) continue;
 
     console.log(`  ⚠ ${filename} mentions \`retentionDays\`, and this command cannot read it.`);
     console.log(`    \`migrate\` runs as its own process and never loads your TypeScript config`);
@@ -264,37 +272,95 @@ export async function migrate(): Promise<void> {
   const auditCol = db.collection('nbk_audit');
   const existingAuditIndexes = await auditCol.indexes().catch(() => []);
   const existingTTLIndex = existingAuditIndexes.find((idx) => idx.key?.at === 1);
+  const storedExpireAfterSeconds = existingTTLIndex?.expireAfterSeconds;
+  const disagreesWithStored =
+    existingTTLIndex !== undefined && storedExpireAfterSeconds !== desiredExpireAfterSeconds;
 
-  // A `retentionDays` that changed since the last `migrate()` run collides
-  // with the index it already created: MongoDB refuses to redefine
-  // `expireAfterSeconds` on an existing index of the same key pattern via
-  // `createIndex` (IndexOptionsConflict) rather than updating it in place, so
-  // re-running `migrate` after a legitimate config change used to throw here
-  // and abort before `ensureIndexes()` ran at all. Drop the stale index first
-  // so the create below (or, when retention is now disabled, simply not
-  // recreating it) always reflects the current config. Guarded exactly like
-  // the `r2Key_1` drop above: an index that is already gone — a concurrent
-  // run, a hand-dropped index — is not a failure.
-  if (existingTTLIndex && existingTTLIndex.expireAfterSeconds !== desiredExpireAfterSeconds) {
-    await auditCol.dropIndex(existingTTLIndex.name ?? 'at_1').catch(() => {});
-  }
+  // A default must never overwrite a window somebody chose.
+  //
+  // This is the failure the `--retention-days` flag was rejected for, and the
+  // environment variable reduces its likelihood without removing it: an
+  // operator sets 1825 days and migrates, then a CI step or a container that
+  // does not carry the variable runs `migrate` again. That run resolves the
+  // 90-day *default*, sees a mismatch against the stored index, and — without
+  // this branch — drops and recreates it at 90. MongoDB's TTL monitor then
+  // deletes nearly five years of audit history within about a minute.
+  // Irreversible, silent, exit code 0.
+  //
+  // So: a value that came from the environment may narrow, widen or disable
+  // the window, because a human wrote it down. A value that came from the
+  // built-in default may only ever *create* a missing index. When it disagrees
+  // with one that already exists, the stored index stands and the run says so.
+  // Same principle as leaving the TTL index out of `ensureIndexes()`: when the
+  // choice is between keeping data and deleting it on a guess, keep it.
+  const refuseToOverwriteChosenWindow = retention.source === 'default' && disagreesWithStored;
 
-  // The applied value is always printed, and always names where it came from.
-  // An operator has no other way to tell "90 because I asked for 90" apart
-  // from "90 because nothing I did was read" — which is precisely how the
-  // original bug stayed invisible.
-  if (desiredExpireAfterSeconds !== undefined) {
-    if (!existingTTLIndex || existingTTLIndex.expireAfterSeconds !== desiredExpireAfterSeconds) {
-      await auditCol.createIndex({ at: 1 }, { expireAfterSeconds: desiredExpireAfterSeconds });
+  if (refuseToOverwriteChosenWindow) {
+    const storedLabel =
+      storedExpireAfterSeconds === undefined
+        ? 'forever (the stored index sets no expiry)'
+        : Number.isInteger(storedExpireAfterSeconds / 86400)
+          ? `${storedExpireAfterSeconds / 86400} day(s)`
+          : `${storedExpireAfterSeconds} second(s)`;
+    const wouldDelete =
+      desiredExpireAfterSeconds !== undefined &&
+      (storedExpireAfterSeconds === undefined ||
+        desiredExpireAfterSeconds < storedExpireAfterSeconds);
+
+    console.log('  ⚠ Audit TTL index left unchanged — refusing to apply a default nobody set.');
+    console.log(`    The index already on nbk_audit keeps entries for ${storedLabel}.`);
+    console.log(
+      `    ${AUDIT_RETENTION_ENV_VAR} is not set in this environment, so this run resolved the`
+    );
+    console.log(
+      `    built-in ${DEFAULT_AUDIT_RETENTION_DAYS}-day default — a fallback, not an instruction.`
+    );
+    if (wouldDelete) {
+      console.log(
+        `    Applying it would have permanently deleted every audit entry older than ${retentionDays}`
+      );
+      console.log(`    day(s), within about a minute, as soon as MongoDB's TTL monitor ran.`);
     }
     console.log(
-      `  ✓ Audit TTL index ensured (retention: ${retentionDays} day(s), from ${retentionSource})`
+      `    Set ${AUDIT_RETENTION_ENV_VAR} explicitly wherever this command runs and try again —`
     );
-  } else {
     console.log(
-      `  ✓ Audit retention disabled (${AUDIT_RETENTION_ENV_VAR}=0) — entries are kept forever` +
-        (existingTTLIndex ? '; the existing TTL index was dropped' : '')
+      `    to the value already stored to keep it, 0 to keep every entry forever, or any other`
     );
+    console.log(`    number to change the window deliberately.`);
+    console.log(`  ✓ Audit TTL index unchanged (retention stays at ${storedLabel})`);
+  } else {
+    // A retention that changed since the last `migrate()` run collides with the
+    // index it already created: MongoDB refuses to redefine `expireAfterSeconds`
+    // on an existing index of the same key pattern via `createIndex`
+    // (IndexOptionsConflict) rather than updating it in place, so re-running
+    // `migrate` after a legitimate change used to throw here and abort before
+    // `ensureIndexes()` ran at all. Drop the stale index first so the create
+    // below (or, when retention is now disabled, simply not recreating it)
+    // always reflects the current setting. Guarded exactly like the `r2Key_1`
+    // drop above: an index that is already gone — a concurrent run, a
+    // hand-dropped index — is not a failure.
+    if (disagreesWithStored) {
+      await auditCol.dropIndex(existingTTLIndex.name ?? 'at_1').catch(() => {});
+    }
+
+    // The applied value is always printed, and always names where it came from.
+    // An operator has no other way to tell "90 because I asked for 90" apart
+    // from "90 because nothing I did was read" — which is precisely how the
+    // original bug stayed invisible.
+    if (desiredExpireAfterSeconds !== undefined) {
+      if (!existingTTLIndex || disagreesWithStored) {
+        await auditCol.createIndex({ at: 1 }, { expireAfterSeconds: desiredExpireAfterSeconds });
+      }
+      console.log(
+        `  ✓ Audit TTL index ensured (retention: ${retentionDays} day(s), from ${retentionSource})`
+      );
+    } else {
+      console.log(
+        `  ✓ Audit retention disabled (${AUDIT_RETENTION_ENV_VAR}=0) — entries are kept forever` +
+          (existingTTLIndex ? '; the existing TTL index was dropped' : '')
+      );
+    }
   }
 
   await ensureIndexes();
