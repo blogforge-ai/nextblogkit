@@ -12,6 +12,7 @@ import {
   jsonSuccess,
   jsonError,
   requireAuth,
+  requirePermission,
   getSearchParams,
   parseIntParam,
 } from './middleware';
@@ -47,6 +48,8 @@ export async function POST(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const denied = requirePermission(auth, 'media:upload');
+    if (denied) return denied;
 
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
@@ -173,6 +176,8 @@ export async function DELETE(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const denied = requirePermission(auth, 'media:delete');
+    if (denied) return denied;
 
     const params = getSearchParams(request);
     const id = params.id;

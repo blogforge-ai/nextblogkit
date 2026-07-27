@@ -14,6 +14,7 @@ import {
   jsonSuccess,
   jsonError,
   requireAuth,
+  requirePermission,
   getSearchParams,
   parseIntParam,
 } from './middleware';
@@ -101,6 +102,8 @@ export async function POST(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const denied = requirePermission(auth, 'posts:create');
+    if (denied) return denied;
 
     const body = await request.json();
     const parsed = CreatePostSchema.safeParse(body);
@@ -128,6 +131,10 @@ export async function PUT(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    // Task 5 adds an ownership fallback here so an author can pass for their
+    // own post even without posts:update:any. Not implemented in this task.
+    const denied = requirePermission(auth, 'posts:update:any');
+    if (denied) return denied;
 
     const params = getSearchParams(request);
     const id = params.id;
@@ -157,6 +164,8 @@ export async function DELETE(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const denied = requirePermission(auth, 'posts:delete');
+    if (denied) return denied;
 
     const params = getSearchParams(request);
     const id = params.id;

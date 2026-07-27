@@ -1,6 +1,6 @@
 import { getSettings, updateSettings } from '../lib/db';
 import { BlogSettingsSchema } from '../lib/types';
-import { jsonSuccess, jsonError, requireAuth } from './middleware';
+import { jsonSuccess, jsonError, requireAuth, requirePermission } from './middleware';
 
 export async function GET(request: Request) {
   try {
@@ -19,6 +19,8 @@ export async function PUT(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const denied = requirePermission(auth, 'settings:write');
+    if (denied) return denied;
 
     const body = await request.json();
     const parsed = BlogSettingsSchema.partial().safeParse(body);

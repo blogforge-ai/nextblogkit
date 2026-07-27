@@ -1,16 +1,13 @@
 import { createApiToken, listApiTokens, deleteApiToken } from '../lib/db';
 import { CreateTokenSchema } from '../lib/types';
-import { jsonSuccess, jsonError, requireAuth, getSearchParams } from './middleware';
+import { jsonSuccess, jsonError, requireAuth, requirePermission, getSearchParams } from './middleware';
 
 export async function GET(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
-    // Temporary inline master-only check — Task 4 replaces this with
-    // requirePermission() once real role-based permissions land.
-    if (auth.principal.kind !== 'master') {
-      return jsonError('FORBIDDEN', 'Admin only', 403);
-    }
+    const denied = requirePermission(auth, 'tokens:write');
+    if (denied) return denied;
 
     const tokens = await listApiTokens();
     return jsonSuccess(tokens);
@@ -24,11 +21,8 @@ export async function POST(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
-    // Temporary inline master-only check — Task 4 replaces this with
-    // requirePermission() once real role-based permissions land.
-    if (auth.principal.kind !== 'master') {
-      return jsonError('FORBIDDEN', 'Admin only', 403);
-    }
+    const denied = requirePermission(auth, 'tokens:write');
+    if (denied) return denied;
 
     const body = await request.json();
     const parsed = CreateTokenSchema.safeParse(body);
@@ -50,11 +44,8 @@ export async function DELETE(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
-    // Temporary inline master-only check — Task 4 replaces this with
-    // requirePermission() once real role-based permissions land.
-    if (auth.principal.kind !== 'master') {
-      return jsonError('FORBIDDEN', 'Admin only', 403);
-    }
+    const denied = requirePermission(auth, 'tokens:write');
+    if (denied) return denied;
 
     const params = getSearchParams(request);
     const id = params.id;

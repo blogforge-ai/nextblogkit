@@ -6,7 +6,7 @@ import {
   deleteCategory,
 } from '../lib/db';
 import { CreateCategorySchema, UpdateCategorySchema } from '../lib/types';
-import { jsonSuccess, jsonError, requireAuth, getSearchParams } from './middleware';
+import { jsonSuccess, jsonError, requireAuth, requirePermission, getSearchParams } from './middleware';
 
 export async function GET(request: Request) {
   try {
@@ -30,6 +30,8 @@ export async function POST(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const denied = requirePermission(auth, 'categories:write');
+    if (denied) return denied;
 
     const body = await request.json();
     const parsed = CreateCategorySchema.safeParse(body);
@@ -51,6 +53,8 @@ export async function PUT(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const denied = requirePermission(auth, 'categories:write');
+    if (denied) return denied;
 
     const params = getSearchParams(request);
     const id = params.id;
@@ -78,6 +82,8 @@ export async function DELETE(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const denied = requirePermission(auth, 'categories:write');
+    if (denied) return denied;
 
     const params = getSearchParams(request);
     const id = params.id;

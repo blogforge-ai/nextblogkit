@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getEnvConfig } from '../lib/config';
 import type { ApiErrorResponse } from '../lib/types';
-import type { Principal } from '../lib/permissions';
+import type { Principal, Action } from '../lib/permissions';
+import { can } from '../lib/permissions';
 
 /**
  * `warnings` is for a request that succeeded but did something the caller
@@ -64,6 +65,23 @@ export async function requireAuth(request: Request): Promise<AuthResult> {
   }
 
   return { ok: false, response: jsonError('FORBIDDEN', 'Invalid API key', 403) };
+}
+
+/**
+ * Gates a request past `requireAuth` behind a single `Action` from the
+ * permission table (`src/lib/permissions.ts`). Returns null when the
+ * principal's role grants the action — the caller proceeds — or a 403
+ * naming both the principal and the action, so a permission failure is
+ * diagnosable from the response body alone rather than requiring a trip to
+ * the server log.
+ */
+export function requirePermission(
+  auth: Extract<AuthResult, { ok: true }>,
+  action: Action
+): NextResponse<ApiErrorResponse> | null {
+  if (can(auth.principal, action)) return null;
+  const who = auth.principal.kind === 'master' ? 'master key' : `${auth.principal.name} (${auth.principal.role})`;
+  return jsonError('FORBIDDEN', `${who} is not permitted to ${action}`, 403);
 }
 
 export function getSearchParams(request: Request) {
