@@ -117,6 +117,13 @@ BLOGPANEL_SITE_NAME="Your Site Name"
 # its own process and cannot read that file, so the environment is the only
 # place it can be set. A value that is not a whole number makes \`migrate\`
 # stop rather than guess — a TTL index deletes rows permanently.
+#
+# Set it everywhere \`migrate\` runs, not just where the app runs. A run that
+# does not carry this variable never changes an index that already exists —
+# it warns and leaves it alone — because an absent variable in a CI job or a
+# container is not a request to delete anyone's audit history. The flip side:
+# once you have set it, go back to the default by setting 90, not by deleting
+# this line. See docs/configuration.md, "Changing the window later".
 BLOGPANEL_AUDIT_RETENTION_DAYS=90
 `;
 }

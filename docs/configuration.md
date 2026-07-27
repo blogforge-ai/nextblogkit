@@ -180,25 +180,61 @@ Retention is enforced by a MongoDB TTL index on the entry's timestamp, sized at 
 npx next-blogpanel migrate
 ```
 
-Every run prints the value it applied *and where it came from*, so "90 days because that is what I asked for" is never confusable with "90 days because nothing I set was read":
+Every run prints the window it applied *and where the number came from*, so "90 days because that is what I asked for" is never confusable with "90 days because nothing I set was read":
 
 ```
   ✓ Audit TTL index ensured (retention: 365 day(s), from BLOGPANEL_AUDIT_RETENTION_DAYS)
   ✓ Audit TTL index ensured (retention: 90 day(s), from the built-in default — set BLOGPANEL_AUDIT_RETENTION_DAYS to change it)
 ```
 
-`0` means "never expire": `migrate` does not create the TTL index at all in that case, and drops one it previously created, rather than creating an index with an effectively-infinite value.
+`0` means "never expire": `migrate` does not create the TTL index at all in that case, and drops one it previously created, rather than creating an index with an effectively-infinite value. `0` can only ever come from setting the variable — the default is 90 — so it is always a deliberate action, which matters for the rule below.
 
 A value that is not a whole number — `ninety`, `90d`, `-1`, `1.5` — makes `migrate` **stop with an error and change nothing**. It deliberately does not fall back to 90: this number becomes a TTL index, a TTL index deletes rows permanently, and a retention window nobody asked for is not a recoverable mistake.
 
-**Changing the value later is handled for you — just run `migrate` again.** The TTL index is named `at_1` (MongoDB's default name for an ascending index on `at`). MongoDB refuses to redefine `expireAfterSeconds` on an existing index of the same key pattern via a plain `createIndex` call — a hard conflict ("An equivalent index already exists with the same name but different options"), not a silent no-op or an in-place update — so `migrate` compares the existing index's `expireAfterSeconds` against what your environment now calls for before it tries to create anything. If they differ, it drops the stale index and creates the new one (or, at `0`, simply drops it and leaves expiry off) in the same run. Nothing to do by hand:
+### Changing the window later
+
+Run `migrate` again; there is nothing to do by hand.
 
 ```bash
 # change BLOGPANEL_AUDIT_RETENTION_DAYS, then:
 npx next-blogpanel migrate
 ```
 
-A run where nothing changed is still a true no-op — `migrate` only touches the index when the configured value and the index's current value disagree.
+The TTL index is named `at_1` (MongoDB's default name for an ascending index on `at`). MongoDB refuses to redefine `expireAfterSeconds` on an existing index of the same key pattern via a plain `createIndex` call — a hard conflict ("An equivalent index already exists with the same name but different options"), not a silent no-op or an in-place update — so `migrate` compares the index that already exists against what your environment now calls for before it creates anything.
+
+**What it does about a disagreement depends on whether the number was set or defaulted:**
+
+| `BLOGPANEL_AUDIT_RETENTION_DAYS` | Existing TTL index | What `migrate` does |
+|---|---|---|
+| set to anything | none | Creates it. |
+| set to anything | agrees | Nothing. A true no-op. |
+| set to anything | disagrees | Drops the stale index and creates the new one — narrowing, widening, or at `0` dropping it and leaving expiry off. |
+| **unset** | none | Creates it at the 90-day default. |
+| **unset** | agrees | Nothing. |
+| **unset** | **disagrees** | **Nothing — the stored index stands.** Warns, naming the window it kept, and exits `0`. |
+
+Only an explicitly set value ever changes an index that already exists. It refuses in both directions: an unset variable leaves a stored 7-day window alone exactly as it leaves a stored 1825-day one. A default is not an instruction either way.
+
+> **The setting is sticky, and that is deliberate.** Once you have set `BLOGPANEL_AUDIT_RETENTION_DAYS` and migrated, *unsetting* it does not take you back to 90 days. To return to the default you must set `BLOGPANEL_AUDIT_RETENTION_DAYS=90` explicitly.
+
+The reason is the case where the alternative destroys data. `migrate` runs in more places than the one where you configured retention: a CI step, a release container, a colleague's laptop, a `docker run` that forgot its `--env-file`. If a run that simply did not carry the variable were allowed to reconcile the index to the default, an operator who chose a five-year window would lose four years and nine months of audit history — deleted by MongoDB's TTL monitor within about a minute of that run finishing, silently, with exit code `0` and nothing to restore from. An absent environment variable is not a request to change anything; it is the absence of a request, and `migrate` treats it as one.
+
+That run prints:
+
+```
+  ⚠ Audit TTL index left unchanged — refusing to apply a default nobody set.
+    The index already on nbk_audit keeps entries for 1825 day(s).
+    BLOGPANEL_AUDIT_RETENTION_DAYS is not set in this environment, so this run resolved the
+    built-in 90-day default — a fallback, not an instruction.
+    Applying it would have permanently deleted every audit entry older than 90
+    day(s), within about a minute, as soon as MongoDB's TTL monitor ran.
+    Set BLOGPANEL_AUDIT_RETENTION_DAYS explicitly wherever this command runs and try again —
+    to the value already stored to keep it, 0 to keep every entry forever, or any other
+    number to change the window deliberately.
+  ✓ Audit TTL index unchanged (retention stays at 1825 day(s))
+```
+
+The practical consequence: set the variable **everywhere `migrate` runs**, not only where the app runs. If you cannot, the worst case is now a warning and an unchanged index rather than a deleted audit trail.
 
 > **If you have `audit: { retentionDays: … }` in `next-blogpanel.config.ts`, remove it.** It was never read by anything: earlier 1.2.0 development builds documented that key, and `migrate` silently applied the 90-day default regardless of what it said. `migrate` now warns when it finds a config file mentioning `retentionDays` while `BLOGPANEL_AUDIT_RETENTION_DAYS` is unset, but the key itself no longer exists in `BlogPanelUserConfig` and setting it does nothing.
 

@@ -73,7 +73,7 @@ Other optional variables: `BLOGPANEL_MONGODB_DB` (overrides the database named i
 npx next-blogpanel migrate
 ```
 
-Creates the MongoDB indexes, including the audit trail's retention (TTL) index, sized from `BLOGPANEL_AUDIT_RETENTION_DAYS` (default 90 days, `0` to keep entries forever) — set it before you run this if 90 days is not what you want, and re-run `migrate` any time you change it. If it finds media documents from a pre-1.0 install it upgrades their schema at the same time, and if it finds API tokens with no role (anything created before 1.2.0) it backfills them to `admin` — the same access they had before roles existed. Safe to re-run. See [docs/api.md — Upgrading to 1.2.0](docs/api.md#upgrading-to-120) if you're upgrading an existing install.
+Creates the MongoDB indexes, including the audit trail's retention (TTL) index, sized from `BLOGPANEL_AUDIT_RETENTION_DAYS` (default 90 days, `0` to keep entries forever) — set it before you run this if 90 days is not what you want, and re-run `migrate` any time you change it. Set it everywhere `migrate` runs, not only where the app runs: a run without it never rewrites an index that already exists (it warns and leaves it alone), so the setting is sticky — returning to the default means setting `90`, not unsetting the variable. See [docs/configuration.md](docs/configuration.md#changing-the-window-later). If it finds media documents from a pre-1.0 install it upgrades their schema at the same time, and if it finds API tokens with no role (anything created before 1.2.0) it backfills them to `admin` — the same access they had before roles existed. Safe to re-run. See [docs/api.md — Upgrading to 1.2.0](docs/api.md#upgrading-to-120) if you're upgrading an existing install.
 
 ### 5. Run
 
