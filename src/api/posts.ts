@@ -10,6 +10,7 @@ import {
 } from '../lib/db';
 import { unmatchedCategoryWarning, invalidCategoryValuesWarning } from '../lib/categories';
 import { CreatePostSchema, UpdatePostSchema, type PostStatus } from '../lib/types';
+import { canEditPost } from '../lib/permissions';
 import {
   jsonSuccess,
   jsonError,
@@ -119,7 +120,10 @@ export async function POST(request: Request) {
     // normalises again for direct library callers; the second pass is a no-op.
     const warnings = await categoryWarnings(parsed.data.categories);
 
-    const post = await createPost(parsed.data);
+    // `auth.principal` is the only source of `ownerId` — `parsed.data` came
+    // through `CreatePostSchema`, which has no `ownerId` field, so a
+    // client-supplied one (an impersonation attempt) never reaches here.
+    const post = await createPost(parsed.data, undefined, auth.principal);
     return jsonSuccess(post, undefined, 201, warnings);
   } catch (error) {
     console.error('[blogpanel] POST /posts error:', error);
@@ -131,14 +135,26 @@ export async function PUT(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
-    // Task 5 adds an ownership fallback here so an author can pass for their
-    // own post even without posts:update:any. Not implemented in this task.
-    const denied = requirePermission(auth, 'posts:update:any');
-    if (denied) return denied;
 
     const params = getSearchParams(request);
     const id = params.id;
     if (!id) return jsonError('MISSING_ID', 'Post ID is required');
+
+    // A role that grants `posts:update:any` (admin, editor, or the master
+    // key) passes outright. An author does not have that grant at all — see
+    // GRANTS in lib/permissions.ts — so this fails for every author, and the
+    // request falls through to the ownership check below rather than being
+    // refused here. `canEditPost` is a separate predicate from `can`
+    // deliberately: this line answers "may this principal ever update any
+    // post"; the one below answers "may they edit THIS one".
+    const denied = requirePermission(auth, 'posts:update:any');
+    if (denied) {
+      const existing = await getPostById(id);
+      if (!existing) return jsonError('NOT_FOUND', 'Post not found', 404);
+      if (!canEditPost(auth.principal, existing)) {
+        return jsonError('FORBIDDEN', 'You may only edit posts you created', 403);
+      }
+    }
 
     const body = await request.json();
     const parsed = UpdatePostSchema.safeParse(body);

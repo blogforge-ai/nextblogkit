@@ -51,3 +51,27 @@ export function can(principal: Principal, action: Action): boolean {
   if (principal.kind === 'master') return true;
   return GRANTS[principal.role]?.includes(action) ?? false;
 }
+
+/**
+ * The ownership predicate, deliberately separate from `can`. Role answers
+ * "may this principal ever edit posts"; this answers "may they edit THIS one".
+ * Collapsing the two into one condition is how you get a rule that is wrong at
+ * one end (an author editing another's post) or the other (an editor blocked
+ * from a post they do not own).
+ *
+ * Only reached once `can(principal, 'posts:update:any')` has already failed —
+ * a principal whose role grants that action may edit any post regardless of
+ * `ownerId`, checked first here so callers may call this alone.
+ *
+ * A post with no `ownerId` (every post created before this feature shipped)
+ * refuses every author: the permissive reading — no owner means anyone may
+ * edit — would let every author edit every pre-1.2.0 post on upgrade day,
+ * defeating the feature immediately. `post.ownerId !== undefined` makes that
+ * explicit rather than relying on `undefined === principal.id` happening to
+ * be false.
+ */
+export function canEditPost(principal: Principal, post: { ownerId?: string }): boolean {
+  if (can(principal, 'posts:update:any')) return true;
+  if (principal.kind !== 'token') return false;
+  return post.ownerId !== undefined && post.ownerId === principal.id;
+}

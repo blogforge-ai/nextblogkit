@@ -318,6 +318,14 @@ export interface BlogPost {
   revisions: Revision[];
   createdAt: Date;
   updatedAt: Date;
+  /**
+   * Token id of the creator, or `'master'`. Absent on pre-1.2.0 posts, and on
+   * any post created without a principal (a direct library call outside the
+   * API routes). Set only from the acting `Principal` in `createPost` —
+   * never from `CreatePostSchema`/`UpdatePostSchema` input, which do not and
+   * must not carry this field. See `canEditPost` in `./permissions`.
+   */
+  ownerId?: string;
 }
 
 // ============================================================

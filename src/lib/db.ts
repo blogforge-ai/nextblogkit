@@ -14,7 +14,7 @@ import type {
   PostListQuery,
   MediaListQuery,
 } from './types';
-import type { Role } from './permissions';
+import type { Role, Principal } from './permissions';
 import { generateSlug, ensureUniqueSlug } from './slug';
 import { calculateReadingTime, countWords, extractTextFromBlocks } from './reading-time';
 import {
@@ -170,8 +170,33 @@ async function refreshCategoryCounts(slugs: unknown): Promise<void> {
   }
 }
 
-export async function createPost(input: CreatePostInput, defaultAuthor?: BlogPost['author']): Promise<BlogPost> {
+/**
+ * `principal` is the only source `ownerId` is ever read from. `input` is
+ * `CreatePostInput` — the type `CreatePostSchema` produces — and that schema
+ * has no `ownerId` field at all, deliberately: a client-supplied owner is an
+ * impersonation vector (send `{ ownerId: 'someone-else' }` and a post is
+ * attributed to another principal, or edit rights over theirs are granted to
+ * the sender). Nothing here spreads `input` into the stored document either,
+ * so even a value smuggled past validation by a direct, non-HTTP caller (as
+ * `as never` in a test would do) has no path into `doc` — every field below
+ * is named explicitly.
+ *
+ * `principal` is optional so existing direct library callers (the CLI seed
+ * script, migration/import scripts) keep working unchanged; a post created
+ * without one has no `ownerId`, exactly like every pre-1.2.0 post.
+ */
+export async function createPost(
+  input: CreatePostInput,
+  defaultAuthor?: BlogPost['author'],
+  principal?: Principal
+): Promise<BlogPost> {
   const col = await getCollection('nbk_posts');
+
+  const ownerId = principal
+    ? principal.kind === 'master'
+      ? 'master'
+      : principal.id
+    : undefined;
 
   const slug = await ensureUniqueSlug(
     input.slug || generateSlug(input.title),
@@ -219,6 +244,14 @@ export async function createPost(input: CreatePostInput, defaultAuthor?: BlogPos
     revisions: [],
     createdAt: now,
     updatedAt: now,
+    // Only written when there is an owner to record. `ownerId: undefined`
+    // would still put the key in the object literal, and the MongoDB driver
+    // serialises an explicit `undefined` value as a stored `null` — which is
+    // not the same as the field being genuinely absent, the documented state
+    // for a legacy post (see `BlogPost.ownerId`). Conditionally spreading
+    // keeps "no principal" and "legacy post" indistinguishable in storage,
+    // exactly as intended.
+    ...(ownerId !== undefined ? { ownerId } : {}),
   };
 
   const result = await col.insertOne(doc);
