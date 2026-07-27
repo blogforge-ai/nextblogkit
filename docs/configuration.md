@@ -48,7 +48,7 @@ export default defineConfig({
 });
 ```
 
-Anything you omit falls back to the default below, including individual keys inside `editor`, `seo`, `features` and `theme` — you can set `editor.maxImageSize` on its own without restating the other four editor keys. `defineConfig` is a typing helper — it returns its argument unchanged, so the file is just an object with `BlogPanelUserConfig` inference attached.
+Anything you omit falls back to the default below, including individual keys inside `editor`, `seo`, `auth`, `features`, `theme`, `hooks` and `audit` — you can set `editor.maxImageSize`, or `audit.retentionDays`, on its own without restating every other key in that group. `defineConfig` is a typing helper — it returns its argument unchanged, so the file is just an object with `BlogPanelUserConfig` inference attached.
 
 ### Getting the config to the server
 
@@ -156,6 +156,35 @@ All default to `true`: `search`, `relatedPosts`, `readingProgress`, `tableOfCont
 
 Optional async callbacks: `beforePublish(post)`, `afterPublish(post)`, `beforeDelete(post)`, `onMediaUpload(media)`.
 
+### `audit`
+
+| Key | Default | Notes |
+|---|---|---|
+| `retentionDays` | `90` | How long entries in the `nbk_audit` collection are kept. `0` disables expiry — entries are kept forever. |
+
+Every mutation of a post, category, media item, setting or token is recorded to `nbk_audit`; see [api.md](api.md#audit) for what gets written and when. Retention is enforced by a MongoDB TTL index on the entry's timestamp, sized from `retentionDays * 86400` seconds, and it is created by `next-blogpanel migrate`:
+
+```bash
+npx next-blogpanel migrate
+```
+
+`0` means "never expire" — `migrate` simply does not create the TTL index in that case, rather than creating one with an effectively-infinite value.
+
+**Changing `retentionDays` after the index already exists breaks the next `migrate` run — it does not just fail to update.** The TTL index is named `at_1` (MongoDB's default name for an ascending index on `at`) and already exists with `expireAfterSeconds` set to the old value. Asking `createIndex` for the *same* key pattern with a *different* `expireAfterSeconds` is a hard conflict, not a silent no-op or an in-place update — MongoDB refuses with an error to that effect ("An equivalent index already exists with the same name but different options"). `migrate` does not catch this specifically, so the error propagates, `next-blogpanel migrate` prints `✗ Migration failed` and exits non-zero, and — because the audit index step runs *before* `ensureIndexes()` in `migrate` — every other index that call would have created or repaired is skipped for that run too, not just the audit one.
+
+If you need to change the retention window on a database that has already run `migrate` at least once, drop the existing index yourself first, then re-run `migrate`:
+
+```js
+// in a mongo shell or a one-off script
+db.nbk_audit.dropIndex('at_1');
+```
+
+```bash
+npx next-blogpanel migrate
+```
+
+This is a gap worth knowing about before you pick a value, not a bug you are expected to hit day-to-day: most installs set `retentionDays` once, before the first `migrate`, and never touch it again. But it does mean "just bump the number and redeploy" is not safe once the index already exists — a deploy pipeline that runs `migrate` unconditionally on every release will fail loudly the first time someone changes it without also dropping the old index.
+
 ## CLI
 
 ```bash
@@ -202,7 +231,8 @@ app/
 │   ├── [id]/edit/page.tsx          # PostEditor with postId
 │   ├── media/page.tsx              # MediaLibrary
 │   ├── categories/page.tsx         # CategoryManager
-│   └── settings/page.tsx           # SettingsPage
+│   ├── settings/page.tsx           # SettingsPage
+│   └── audit/page.tsx              # AuditLog
 └── api/blog/
     ├── posts/route.ts
     ├── media/route.ts
@@ -210,6 +240,7 @@ app/
     ├── categories/route.ts
     ├── settings/route.ts
     ├── tokens/route.ts
+    ├── audit/route.ts
     ├── sitemap.xml/route.ts
     └── rss.xml/route.ts
 ```

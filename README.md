@@ -7,7 +7,9 @@ A drop-in blog engine for Next.js — admin panel, block editor, SEO, and media,
 ## Features
 
 - **Block editor** — TipTap with slash commands, image upload, Shiki code blocks, callouts, FAQ blocks, tables, task lists
-- **Admin panel** — dashboard, post list, block editor, media library, category manager, settings, scoped API tokens
+- **Admin panel** — dashboard, post list, block editor, media library, category manager, settings, scoped API tokens, audit log
+- **Roles** — every API token is `admin`, `editor` or `author`; authors can create and edit only their own posts and cannot delete anything. The master key (`BLOGPANEL_API_KEY`) is always `admin` and bypasses every check
+- **Audit trail** — every create, update and delete of a post, category, media item, setting or token is recorded with who did it and when, viewable from the admin panel, with configurable retention
 - **SEO** — meta tags, Open Graph, Twitter Cards, JSON-LD (`BlogPosting`, `BreadcrumbList`, `FAQPage`), sitemap, RSS, and a 17-check SEO scorer
 - **Images stored in your MongoDB by default; Cloudflare R2 optional; anything else pluggable** — GridFS needs no setup at all, R2 takes over when you supply its five environment variables, and `StorageProvider` is public API for the rest
 - **MongoDB backend** — CRUD, slug generation, revision history, full-text search
@@ -40,8 +42,8 @@ npx next-blogpanel init
 Into your existing `app/` (or `src/app/`) directory this writes:
 
 - `app/blog/` — layout, list page, `[slug]` post page, `category/[slug]` page
-- `app/admin/blog/` — layout, dashboard, posts, new, `[id]/edit`, media, categories, settings
-- `app/api/blog/` — posts, media, `media/file/[...key]`, categories, settings, tokens, `sitemap.xml`, `rss.xml`
+- `app/admin/blog/` — layout, dashboard, posts, new, `[id]/edit`, media, categories, settings, audit
+- `app/api/blog/` — posts, media, `media/file/[...key]`, categories, settings, tokens, audit, `sitemap.xml`, `rss.xml`
 - `app/next-blogpanel.setup.ts` — hands your config file to the server at runtime; every scaffolded file imports it
 
 …and at the project root, `next-blogpanel.config.ts` and `.env.local.example`. The API routes and admin pages are one-line re-exports; the blog pages are real source built from the atomic components, so they are the ones to edit when you want a different layout. Files that already exist are skipped, never overwritten.
@@ -71,7 +73,7 @@ Other optional variables: `BLOGPANEL_MONGODB_DB` (overrides the database named i
 npx next-blogpanel migrate
 ```
 
-Creates the MongoDB indexes. If it finds media documents from a pre-1.0 install it upgrades their schema at the same time. Safe to re-run.
+Creates the MongoDB indexes, including the audit trail's retention (TTL) index. If it finds media documents from a pre-1.0 install it upgrades their schema at the same time, and if it finds API tokens with no role (anything created before 1.2.0) it backfills them to `admin` — the same access they had before roles existed. Safe to re-run. See [docs/api.md — Upgrading to 1.2.0](docs/api.md#upgrading-to-120) if you're upgrading an existing install.
 
 ### 5. Run
 
@@ -165,7 +167,7 @@ Every upload is re-encoded to WebP and stepped down through quality levels (85 �
 
 ```bash
 npx next-blogpanel init      # scaffold into your Next.js project
-npx next-blogpanel migrate   # create indexes, upgrade a pre-1.0 media schema
+npx next-blogpanel migrate   # create indexes, upgrade a pre-1.0 media schema, backfill token roles
 npx next-blogpanel seed      # insert example categories and a post
 npx next-blogpanel health    # check MongoDB, R2 and environment variables
 ```

@@ -15,12 +15,12 @@ curl -X POST http://localhost:3000/api/blog/posts \
 
 Two kinds of credential are accepted:
 
-- **The master key**, `BLOGPANEL_API_KEY`. Works everywhere.
-- **Generated tokens**, created from the admin Settings page. Work everywhere except `/tokens`, which requires the master key. Useful for CI, n8n, and other external integrations, and revocable without rotating the master key.
+- **The master key**, `BLOGPANEL_API_KEY`. Always treated as `admin` and bypasses every permission check — the break-glass credential. There is no way to scope it down.
+- **Generated tokens**, created via `POST /tokens`. Each one carries a role (`admin`, `editor` or `author`, chosen at creation) that decides what it may do — see [Roles and permissions](#roles-and-permissions) below. Useful for CI, n8n, and other external integrations, and revocable without rotating the master key.
 
 Generated tokens are issued with an `nbk_` prefix — legacy naming from the package's previous identity, kept so that tokens issued before 1.0 keep validating. Only the SHA-256 hash is stored; the plaintext is shown once at creation and never again.
 
-Missing header returns `401 UNAUTHORIZED`. Wrong credential returns `403 FORBIDDEN`.
+Missing header returns `401 UNAUTHORIZED`. Wrong credential returns `403 FORBIDDEN`. An authenticated principal whose role does not grant the action it attempted also returns `403 FORBIDDEN`, naming the principal and the action in the message body.
 
 ### What is public
 
@@ -34,6 +34,54 @@ Missing header returns `401 UNAUTHORIZED`. Wrong credential returns `403 FORBIDD
 | Everything else | Bearer token |
 
 Note that `GET /media` — the media *listing* — requires authentication, unlike the file streaming route.
+
+"Bearer token" means any valid credential is enough to authenticate — it does not mean any valid credential is enough to *succeed*. Several of those routes additionally require a specific role grant (`GET /tokens` and `GET /audit`, for example, both require `admin`); see [Roles and permissions](#roles-and-permissions).
+
+## Roles and permissions
+
+Every generated token has a role: `admin`, `editor` or `author`. The master key is always `admin` and bypasses every check described here.
+
+| Action | admin | editor | author |
+|---|:--:|:--:|:--:|
+| `posts:create` | ✓ | ✓ | ✓ |
+| `posts:update:any` | ✓ | ✓ | ✗ |
+| `posts:delete` | ✓ | ✓ | ✗ |
+| `posts:publish` | ✓ | ✓ | ✓ |
+| `categories:write` | ✓ | ✓ | ✗ |
+| `media:upload` | ✓ | ✓ | ✓ |
+| `media:delete` | ✓ | ✓ | ✗ |
+| `settings:write` | ✓ | ✗ | ✗ |
+| `tokens:write` | ✓ | ✗ | ✗ |
+| `audit:read` | ✓ | ✗ | ✗ |
+
+This is the exact `GRANTS` table in `src/lib/permissions.ts` — the single source of truth. An action absent from a role's row is refused for that role; there is no implicit fallback. In short:
+
+- **`admin`** — everything.
+- **`editor`** — everything except settings, tokens and the audit log. Can create, update, delete and publish any post, own or not.
+- **`author`** — can create posts, upload media, and publish (see the note on `posts:publish` below). Cannot delete anything, cannot touch categories, media belonging to others, settings, tokens or the audit log. Can only *update* posts they own — see Ownership below.
+
+`posts:publish` is not gated by a separate endpoint — there is no `PATCH /posts/:id/publish` route. Publishing a post means setting `status: "published"` through `POST /posts` (gated on `posts:create`) or `PUT /posts?id=` (gated on `posts:update:any`, with the ownership fallback below for authors). The grant exists so a future dedicated publish action has somewhere to plug in without a matrix change.
+
+### No `tokens:read` — listing tokens requires `tokens:write`
+
+`GET /tokens` is gated on `tokens:write`, not a read-only action — there is no `tokens:read` in the permission table. This is deliberate: the response includes every token's name, prefix and role, and listing tokens is treated as admin business rather than a lesser, readable-by-more-roles action. Adding a fourth token action for one read route was judged not worth it; the write grant doubles as the read gate. Practically, this means `editor` and `author` tokens cannot see the token list at all, only `admin` tokens and the master key can.
+
+### Ownership
+
+Posts have an `ownerId` — the id of the token (or `"master"`, for the master key) that *created* them. It is set once, from the authenticated principal, and only `createPost` ever writes it:
+
+- **It is never taken from request input.** `POST /posts` and `PUT /posts` both ignore an `ownerId` field in the body — sending one is an impersonation attempt, not a way to reassign a post.
+- **It is never changed by an update.** Editing a post — by anyone, including an admin — does not change who owns it.
+- **Posts created before 1.2.0 have no `ownerId` at all.** This is the common case for every existing install: every post you had before upgrading is a legacy post. A legacy post is editable only by `editor` and `admin` roles (or the master key) — never by an `author`, regardless of who wrote it originally. There is no automatic way to assign an owner to a legacy post after the fact; `updatePost` will not set `ownerId` even when an editor or admin saves it. If you want a specific author-role token to own a pre-1.2.0 post, set `ownerId` on that document directly in MongoDB, to the token's `_id` as a string.
+- **Posts created by the master key are owned by `"master"`.** No author-role token can ever match that id, so these are effectively editor/admin-only too.
+- **Pipeline-created posts are owned by the pipeline's token.** If an external integration (ButterBlogs, an n8n workflow, a CI job) creates posts through its own API token, that token is the owner. A human who then needs to edit that post through the admin panel needs the `editor` role (or `admin`), not `author` — an `author` token, even the pipeline's own if it somehow had one, only owns what *it* created.
+
+The rule an `author` is checked against, in order:
+
+1. Does their role grant `posts:update:any` (i.e. are they actually `editor`/`admin`)? If so, they can edit any post — ownership is irrelevant.
+2. Otherwise, does the post have an `ownerId`, and does it equal their token id? If both, they may edit it. If the post has no `ownerId` (legacy) or a different one, they get `403 FORBIDDEN — You may only edit posts you created`.
+
+Authors can never delete posts, owned or not — `posts:delete` is refused for `author` outright, before ownership is even considered.
 
 ## Response envelope
 
@@ -257,13 +305,46 @@ See [storage.md](storage.md) for what happens between accepting a file and stori
 
 Fields: `postsPerPage`, `defaultAuthor`, `defaultOgImage`, `commentSystem` (`none` \| `giscus` \| `disqus`), `commentConfig`, `customCSS`, `analytics.gaId`, `analytics.plausibleDomain`.
 
+`GET` only requires a valid credential, of any role — it is also what the admin panel uses to validate a key at login. `PUT` requires `settings:write` (`admin` or the master key).
+
 ## Tokens
 
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/api/blog/tokens` | List. Master key only. Hashes are never returned. |
-| POST | `/api/blog/tokens` | Create — `{ name }`. Master key only. Returns the plaintext token once. |
-| DELETE | `/api/blog/tokens?id=<id>` | Revoke. Master key only. |
+| GET | `/api/blog/tokens` | List. Requires `tokens:write` — there is no separate read-only tier, see [Roles and permissions](#roles-and-permissions). Hashes are never returned. |
+| POST | `/api/blog/tokens` | Create — `{ name, role }`. `role` is required, one of `admin` \| `editor` \| `author`. Requires `tokens:write`. Returns the plaintext token once. |
+| DELETE | `/api/blog/tokens?id=<id>` | Revoke. Requires `tokens:write`. |
+
+All three require `tokens:write`, which only `admin` (and the master key) hold — see the [roles table](#roles-and-permissions). **This is a change from 1.1.x**: previously only the master key could manage tokens at all; now an `admin`-role token can too. See [Upgrading to 1.2.0](#upgrading-to-120).
+
+## Audit
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/blog/audit` | List audit entries, newest first. Requires `audit:read` (`admin` or the master key only — `editor` and `author` get `403`). |
+
+Query parameters: `page` (1), `limit` (20), `principalId` (filter to one actor), `resourceType` (`post` \| `category` \| `media` \| `settings` \| `token`).
+
+Every mutation of a post, category, media item, setting or token writes one entry to the `nbk_audit` collection — creates, updates and deletes, across every route above. Reads never write an entry, including reads of the audit log itself: `GET /audit` cannot make itself grow.
+
+An entry looks like:
+
+```json
+{
+  "_id": "...",
+  "at": "2026-07-26T10:15:00.000Z",
+  "principal": { "kind": "token", "id": "...", "name": "Priya", "role": "editor" },
+  "action": "posts:update:any",
+  "resource": { "type": "post", "id": "...", "label": "How We Migrated to Roles" },
+  "summary": "Updated post \"How We Migrated to Roles\""
+}
+```
+
+`principal` is `{ "kind": "master" }` when the master key acted — it carries no `id`, `name` or `role`, because the master key has none. `resource.label` is the resource's name *at the time of the action*, stored redundantly rather than looked up later, so an entry naming a deleted post still says what was deleted.
+
+**Writing an audit entry is best-effort.** If the write itself fails — the database is briefly unreachable, for instance — the mutation it is logging still succeeds; the failure is logged to the server console, not surfaced to the caller. A successful `POST /posts` is never turned into a `500` because the audit trail couldn't be updated.
+
+**Entries expire.** How long they are kept is `audit.retentionDays` in `next-blogpanel.config.ts` (default 90 days; `0` keeps everything forever) — see [configuration.md](configuration.md#audit) for how the TTL index is created and its one caveat around changing the value later.
 
 ## Sitemap and RSS
 
@@ -298,12 +379,20 @@ import { calculateSEOScore, generateSitemap, generateRSSFeed } from 'next-blogpa
 import { renderBlocksToHTML, extractHeadings, extractFAQItems } from 'next-blogpanel';
 import type { BlogPost, Category, Media, BlogPanelConfig, ApiResponse, SEOScore } from 'next-blogpanel';
 
+// Permissions and audit
+import { can, canEditPost } from 'next-blogpanel';
+import type { Role, Principal, Action } from 'next-blogpanel';
+import { recordAudit, listAudit, toAuditPrincipal } from 'next-blogpanel';
+import type { AuditEntry, AuditListQuery } from 'next-blogpanel';
+
 // Server-side subset, for use inside route files and server components
 import { getConfig, setConfig, isR2Configured, getDb, listPosts, getPostBySlug, getPostById } from 'next-blogpanel/lib';
 import { getStorageProvider, getStorageProviderByName, registerStorageProvider, processImage } from 'next-blogpanel/lib';
 import type { StorageProvider } from 'next-blogpanel/lib';
 import { listCategories, getCategoryBySlug, generateMetaTags, calculateSEOScore } from 'next-blogpanel/lib';
 import { categoryLabel, resolveCategorySlugs, resolvePostCategories } from 'next-blogpanel/lib';
+import { can as canLib, canEditPost as canEditPostLib } from 'next-blogpanel/lib';
+import type { Role as RoleLib, Principal as PrincipalLib, Action as ActionLib } from 'next-blogpanel/lib';
 
 // Blog components (client)
 import { BlogListPage, BlogPostPage, BlogCard, BlogSearch } from 'next-blogpanel/components';
@@ -311,7 +400,7 @@ import type { BlogListSlots, BlogPostSlots } from 'next-blogpanel/components';
 
 // Admin panel (client)
 import { AdminLayout, Dashboard, PostList, PostEditor } from 'next-blogpanel/admin';
-import { MediaLibrary, CategoryManager, SettingsPage, SEOPanel } from 'next-blogpanel/admin';
+import { MediaLibrary, CategoryManager, SettingsPage, SEOPanel, AuditLog } from 'next-blogpanel/admin';
 import { useAdminApi, setApiBase, getApiBase, setBasePath, getBasePath, setAdminPath, getAdminPath } from 'next-blogpanel/admin';
 
 // Editor (client)
@@ -323,6 +412,7 @@ export { GET, POST, PUT, DELETE } from 'next-blogpanel/api/posts';
 export { GET, POST, DELETE } from 'next-blogpanel/api/media';
 export { GET } from 'next-blogpanel/api/media-file';
 export { GET, POST, PUT, DELETE } from 'next-blogpanel/api/categories';
+export { GET } from 'next-blogpanel/api/audit';
 export { GET, PUT } from 'next-blogpanel/api/settings';
 export { GET, POST, DELETE } from 'next-blogpanel/api/tokens';
 export { GET } from 'next-blogpanel/api/sitemap';
@@ -335,6 +425,28 @@ import 'next-blogpanel/styles/editor.css';
 import 'next-blogpanel/styles/prose.css';
 import 'next-blogpanel/styles/globals.css';
 ```
+
+## Upgrading to 1.2.0
+
+1.2.0 adds roles, post ownership and the audit trail. Nothing about it requires code changes in your app, but two things need action, and one thing needs a decision.
+
+**Run the migration:**
+
+```bash
+npx next-blogpanel migrate
+```
+
+This does three things relevant to this release:
+
+- **Backfills every existing API token to the `admin` role.** Tokens created before 1.2.0 carry no role at all; `requireAuth` also independently falls back to `admin` for a roleless token even if you skip this step, so nothing breaks if you upgrade without migrating first — `migrate` just makes the backfill permanent in the database instead of happening implicitly on every request. **Backfilling to anything less than `admin` was not an option**: your existing tokens, including whatever runs your content pipeline, had unrestricted access before 1.2.0, and a lesser default would have silently cut off every integration on upgrade.
+- **Creates the TTL index for the audit trail**, sized from `audit.retentionDays` (default 90 days). See [configuration.md](configuration.md#audit) for what happens if you change that value on a later run.
+- Everything `migrate` already did in earlier versions (category slug normalisation, media schema fixes) — unchanged.
+
+**Assign narrower roles deliberately.** Every token is `admin` immediately after migrating — the same access it had in 1.1.x, just now explicit. That is correct as a starting point, but it is not the end state for a token that should not have had `settings:write` or `tokens:write` in the first place. Revoke (`DELETE /tokens?id=`) and reissue (`POST /tokens` with an explicit `role`) any token that should be `editor` or `author` instead. There is no `PATCH /tokens` to change a role in place, and — as of 1.2.0 — the admin Settings page's token-creation form does not yet collect a role either (see [components.md](components.md#settingspage)), so reissuing with a specific role currently has to go through the API directly, not the panel.
+
+**Legacy posts need an owner before an `author` can edit them.** Every post that existed before 1.2.0 has no `ownerId`, and there is no automatic way to give it one — `updatePost` never sets `ownerId`, even when an `editor` or `admin` saves the post. Left alone, these posts are `editor`/`admin`-only forever. If you are assigning the `author` role to anyone, decide up front: either that person's older posts stay off-limits to them (usually fine — an author picks up authorship going forward, not retroactively), or you set `ownerId` on specific documents directly in MongoDB, to that person's token `_id` as a string, before they need to touch them.
+
+**One more behaviour change worth knowing about:** in 1.1.x, only the master key (`BLOGPANEL_API_KEY`) could create, list or delete API tokens. In 1.2.0, any token with the `admin` role can too — see [Tokens](#tokens). If you don't want a given token to be able to mint or revoke other tokens, give it `editor` or `author` instead of `admin`.
 
 ## Editor slash commands
 

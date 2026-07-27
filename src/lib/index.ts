@@ -46,5 +46,7 @@ export { generateRSSFeed } from './rss';
 export { processImage, ImageTooLargeError } from './image';
 export type { ProcessedImage } from './image';
 export { recordAudit, listAudit, toAuditPrincipal } from './audit';
+export { can, canEditPost } from './permissions';
+export type { Role, Principal, Action } from './permissions';
 
 export type * from './types';

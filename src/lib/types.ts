@@ -405,10 +405,6 @@ export interface BlogSettings {
 // API Tokens
 // ============================================================
 
-export const CreateApiTokenSchema = z.object({
-  name: z.string().min(1, 'Token name is required').max(100),
-});
-
 export const CreateTokenSchema = z.object({
   name: z.string().min(1),
   role: z.enum(['admin', 'editor', 'author']),

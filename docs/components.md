@@ -205,7 +205,7 @@ If it filters everything out, the component renders nothing at all, as it alread
 ```tsx
 import {
   AdminLayout, Dashboard, PostList, PostEditor, MediaLibrary,
-  CategoryManager, SettingsPage, SEOPanel,
+  CategoryManager, SettingsPage, SEOPanel, AuditLog,
   useAdminApi, setApiBase, setBasePath, getBasePath,
 } from 'next-blogpanel/admin';
 ```
@@ -257,8 +257,30 @@ The key never leaves the browser except as a Bearer header, and `sessionStorage`
 | `CategoryManager` | Name, slug, description |
 | `SettingsPage` | Site name, site URL, posts per page, and API token management |
 | `SEOPanel` | Meta title, description, focus keyword, and the 17-check score. Embedded in `PostEditor`. |
+| `AuditLog` | Every recorded mutation of posts, categories, media, settings and tokens — who, what, when |
 
-`SettingsPage` is also where scoped API tokens are generated. Tokens are shown in plaintext once, at creation, and only their hash is stored.
+### `SettingsPage`
+
+Also where scoped API tokens are generated and revoked. Tokens are shown in plaintext once, at creation, and only their hash is stored.
+
+**Known gap: the "Generate New Token" form does not collect a role.** `POST /tokens` requires a `role` (`admin` \| `editor` \| `author`) in the request body as of 1.2.0 — see [api.md](api.md#tokens) — but this form still posts only `{ name }`. As shipped, generating a token from this form fails with a `400 VALIDATION_ERROR` ("role: Required"), and the token list does not display each existing token's role either. Until the form is updated, create role-scoped tokens directly against the API instead:
+
+```bash
+curl -X POST http://localhost:3000/api/blog/tokens \
+  -H "Authorization: Bearer $BLOGPANEL_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"CI Pipeline","role":"author"}'
+```
+
+### `AuditLog`
+
+```tsx
+import { AuditLog } from 'next-blogpanel/admin';
+```
+
+Renders `nbk_audit` as a filterable, paginated table: time, principal (`"Master key"` or `"<name> (<role>)"`), action, resource (linked back to the post/category/media/settings/token it names, where a link makes sense), and the summary string. Filters by `principalId` and `resourceType`, 20 entries per page. Reads `GET ${apiPath}/audit`, which requires `audit:read` — `admin` and the master key only.
+
+**Known limitation: the nav item is shown to every role, not just `admin`.** `AdminLayout`'s sidebar lists "Audit Log" unconditionally alongside every other page. An `editor` or `author` who clicks it reaches the page and gets a `403` from the API rather than never seeing the link at all. This is because the admin panel currently has no way to learn the signed-in principal's role: it authenticates with a bearer key kept in `sessionStorage`, validated on each load with a bare `GET /settings` whose response is only checked for `res.ok`, and no route today reports the calling principal's role back to the client. Closing this properly means adding a "who am I" response somewhere the panel can read on login — not done as part of this release. It is a real, if minor, rough edge: don't be surprised if a non-admin token sees the link and hits a permission wall.
 
 ## Editor
 

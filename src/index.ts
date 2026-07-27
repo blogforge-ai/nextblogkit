@@ -79,6 +79,12 @@ export type { ProcessedImage } from './lib/image';
 // resource type.
 export { recordAudit, listAudit, toAuditPrincipal } from './lib/audit';
 
+// Permissions — `Role` is `'admin' | 'editor' | 'author'`; `Principal` is what
+// `requireAuth` resolves a request to; `can`/`canEditPost` are the same
+// predicates every route is gated on. See docs/api.md#roles-and-permissions.
+export { can, canEditPost } from './lib/permissions';
+export type { Role, Principal, Action } from './lib/permissions';
+
 // URLs
 export { absoluteUrl, isAbsoluteUrl } from './lib/url';
 
