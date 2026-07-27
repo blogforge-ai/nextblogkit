@@ -52,6 +52,111 @@ export interface ResolvedCategories {
   categories: string[];
   /** Values that matched no category — passed through in `categories`, never dropped. */
   unmatched: string[];
+  /**
+   * Renderings (`number 42`, `object {"a":1}`) of anything that was not a
+   * string and therefore cannot be a category value at all.
+   *
+   * Absent — not `[]` — when the input was well-formed, so a caller comparing
+   * a whole result object sees the same shape it always did. Present only when
+   * there is something to say, which is the case where a caller must be told:
+   * these values are the one thing this module does **not** store, because
+   * there is no honest way to (see `readCategoryField`).
+   */
+  invalid?: string[];
+}
+
+/** What a `categories` field actually contained, separated into usable and unusable. */
+export interface CategoryFieldValues {
+  /** The strings, in the order they arrived. */
+  values: string[];
+  /** Renderings of the non-strings, for reporting. Empty when the field was well-formed. */
+  invalid: string[];
+}
+
+/**
+ * Reads a `categories` field of unknown shape into the values it holds.
+ *
+ * `post.categories` is *typed* `string[]` and the HTTP schema enforces it, but
+ * neither is evidence about what arrives here: `createPost`,
+ * `resolvePostCategories` and `resolveCategorySlugs` are all exported from the
+ * package root, `db.ts` reads documents written by 1.0.x, by hand, and by
+ * foreign importers, and none of that passes through zod. So this function
+ * takes `unknown` and is total — it never throws, whatever it is handed.
+ *
+ * The rules, and why each one:
+ *
+ *  - **`null`/`undefined` → nothing.** "No categories supplied" is a normal
+ *    input, not a defect, and is reported as nothing at all.
+ *  - **A string is one value, never a sequence of characters.** This is the
+ *    defect this function exists for: `for...of` accepts a string, so
+ *    `'Engineering'` used to resolve to `['E','n','g','i','e','r']` — six
+ *    categories the caller never wrote, stored with no error. Nobody has ever
+ *    meant "these characters", and a bare string carries exactly one value's
+ *    worth of intent, so it is kept verbatim as that one value. It is not
+ *    split on commas or anything else: that would invent a division the caller
+ *    did not write. If it matches no category the existing `unmatched`
+ *    machinery reports it, as it does for any other unresolvable value.
+ *    MongoDB agrees, incidentally — `{ categories: 'engineering' }` matches a
+ *    document whose field is the scalar `'engineering'`, so reading a legacy
+ *    scalar as one value is also what keeps `postCount` correct.
+ *  - **Any other iterable is materialised**, so a `Set` keeps working exactly
+ *    as it accidentally did before the guard existed.
+ *  - **Anything else is one value too**, and falls through to the check below.
+ *
+ * Non-string entries are the only thing that comes out unusable, and they are
+ * **reported rather than dropped quietly**: a number or an object cannot be
+ * matched, counted by `updateCategoryPostCount`, routed to
+ * `/blog/category/[slug]` or rendered in a badge. Coercing one (`String(42)`,
+ * `'[object Object]'`) would write a category nobody named into the database
+ * and onto the public site, so it is left out — and named, loudly, in
+ * `invalid`, because silently discarding a caller's data is the failure mode
+ * this whole release exists to remove.
+ *
+ * Empty array slots (`null`/`undefined` *inside* the field) are dropped
+ * without comment: there is no value there to lose or report.
+ */
+export function readCategoryField(field: unknown): CategoryFieldValues {
+  if (field === null || field === undefined) return { values: [], invalid: [] };
+
+  const items: readonly unknown[] = Array.isArray(field)
+    ? field
+    : typeof field === 'string' || !isIterable(field)
+      ? [field]
+      : Array.from(field);
+
+  const values: string[] = [];
+  const invalid: string[] = [];
+
+  for (const item of items) {
+    if (typeof item === 'string') values.push(item);
+    else if (item !== null && item !== undefined) invalid.push(describeValue(item));
+  }
+
+  return { values, invalid };
+}
+
+function isIterable(value: unknown): value is Iterable<unknown> {
+  return (
+    value !== null &&
+    (typeof value === 'object' || typeof value === 'function') &&
+    typeof (value as { [Symbol.iterator]?: unknown })[Symbol.iterator] === 'function'
+  );
+}
+
+/** `42` → `number 42`, `{a:1}` → `object {"a":1}`. Type included: it is half the diagnosis. */
+function describeValue(value: unknown): string {
+  if (typeof value === 'object') {
+    try {
+      const json = JSON.stringify(value);
+      if (json !== undefined) return `object ${json}`;
+    } catch {
+      // Circular, a throwing `toJSON`, a BigInt inside — the shape is all
+      // that is left, and a reporting helper must never be the thing that
+      // throws.
+    }
+    return `object ${Object.prototype.toString.call(value)}`;
+  }
+  return `${typeof value} ${String(value)}`;
 }
 
 /**
@@ -82,6 +187,16 @@ export interface ResolvedCategories {
  *
  * Idempotent by construction: re-running it over its own output re-matches
  * every slug at step 1 and leaves every unmatched value unmatched.
+ *
+ * **Self-guarding.** `values` is declared `readonly string[]` and is not
+ * trusted to be one: every caller of this function is reachable from outside
+ * TypeScript's view — the package root exports it, `createPost` is documented
+ * as being called directly by importers that never touch the route's zod, and
+ * `db.ts` feeds it fields read straight out of MongoDB. `readCategoryField`
+ * decides what a non-array actually holds; see it for the rules and the
+ * reasoning. The guard lives here, in the function that breaks, rather than at
+ * any call site: the previous round guarded the migration's call site and
+ * every other path went on shredding strings unchanged.
  */
 export function resolveCategorySlugs(
   values: readonly string[] | null | undefined,
@@ -112,9 +227,9 @@ export function resolveCategorySlugs(
 
   const resolved: string[] = [];
   const unmatched: string[] = [];
+  const { values: incoming, invalid } = readCategoryField(values);
 
-  for (const raw of values || []) {
-    if (typeof raw !== 'string') continue;
+  for (const raw of incoming) {
     const value = raw.trim();
     if (!value) continue;
 
@@ -125,7 +240,11 @@ export function resolveCategorySlugs(
     if (!resolved.includes(stored)) resolved.push(stored);
   }
 
-  return { categories: resolved, unmatched };
+  // `invalid` is omitted when empty rather than sent as `[]`, so a well-formed
+  // call returns exactly the object it returned in 1.1.0.
+  return invalid.length
+    ? { categories: resolved, unmatched, invalid }
+    : { categories: resolved, unmatched };
 }
 
 /**
@@ -221,5 +340,26 @@ export function unmatchedCategoryWarning(
     (known.length
       ? `Known category slugs: ${known.join(', ')}.`
       : `No categories are defined yet — create them first, or run \`next-blogpanel migrate\` after you do.`)
+  );
+}
+
+/**
+ * The message for values that are not strings and so were **not stored**.
+ *
+ * Deliberately distinct from `unmatchedCategoryWarning`: an unmatched value is
+ * kept and is recoverable by creating the category, whereas these were left
+ * out entirely, and telling the caller they "were stored as-is" would be a lie
+ * in a message whose only job is to be believed. It names the type as well as
+ * the value, because the type is the actual mistake — a caller sending
+ * `categories: "Engineering"` or `categories: {slug: "engineering"}` has a bug
+ * in the shape they are sending, not in the value.
+ */
+export function invalidCategoryValuesWarning(invalid: readonly string[]): string {
+  return (
+    `${invalid.length} category value(s) were not strings and were not stored: ${invalid.join(', ')}. ` +
+    `post.categories is an array of category slugs; a value of any other type cannot be matched, ` +
+    `counted in postCount, routed to a category URL or rendered as a label, and coercing one would ` +
+    `write a category nobody named. Everything else in the field was stored as normal. ` +
+    `A single category is still an array: ["engineering"], not "engineering".`
   );
 }

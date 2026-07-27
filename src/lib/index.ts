@@ -11,12 +11,14 @@ export {
 export { getDb, getCollection, ensureIndexes, listPosts, getPostBySlug, getPostById, listCategories, getCategoryBySlug, resolvePostCategories } from './db';
 export {
   resolveCategorySlugs,
+  readCategoryField,
   categoryLabel,
   humanizeSlug,
   normalizeCategoryKey,
   unmatchedCategoryWarning,
+  invalidCategoryValuesWarning,
 } from './categories';
-export type { CategoryRef, ResolvedCategories } from './categories';
+export type { CategoryRef, ResolvedCategories, CategoryFieldValues } from './categories';
 export { blogNode } from './jsonld';
 export type { BlogNode } from './jsonld';
 export {

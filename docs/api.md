@@ -133,6 +133,23 @@ Values that resolve to the same category are deduplicated, and blank entries are
 
 **A value that matches neither a slug nor a name is stored exactly as you sent it**, and the response carries a `warnings` entry naming it and listing the slugs that do exist. It is not dropped, and no category is created for it — but be clear about what such a value is: it will not appear in any category listing, `/blog/category/<value>` will not find it, and it is not counted in `postCount`. Either create the category and run `next-blogpanel migrate`, or correct the post.
 
+### When `categories` is not an array (library callers)
+
+Over HTTP this cannot happen: the schema rejects anything but an array of strings with a `400`. But `createPost`, `updatePost` and `resolvePostCategories` are exported from the package root and are documented as callable directly, where nothing validates the shape first. Since 1.1.1:
+
+```js
+createPost({ categories: 'Engineering', … })   // → stored as ["engineering"]
+createPost({ categories: 'Ghost', … })         // → stored as ["Ghost"], warned as unmatched
+createPost({ categories: 42, … })              // → stored as [],       warned as not-a-string
+createPost({ categories: null, … })            // → stored as []
+```
+
+A **string is one category value, never a sequence of characters** — before 1.1.1, `'Engineering'` was iterated and stored as `["E","n","g","i","e","r"]` with no error at all. It is not split on commas either: that would invent a division you did not write, so an unmatched string is reported like any other unmatched value.
+
+A value that is **not a string** cannot be a category — it cannot be matched, counted, routed to a category URL or rendered — so it is left out rather than coerced into `"42"` or `"[object Object]"`, and named in a warning on the server console and in the response's `warnings`. Everything else in the field is stored as normal.
+
+Pass an array. This is a guard against silent corruption, not an interface.
+
 ### Migrating posts that already store names
 
 Before 1.1.0 nothing validated this field, so posts created through the API may have category names stored in it. Normalising writes does nothing for data already in the database:

@@ -18,7 +18,9 @@ import { generateSlug, ensureUniqueSlug } from './slug';
 import { calculateReadingTime, countWords, extractTextFromBlocks } from './reading-time';
 import {
   resolveCategorySlugs,
+  readCategoryField,
   unmatchedCategoryWarning,
+  invalidCategoryValuesWarning,
   type CategoryRef,
   type ResolvedCategories,
 } from './categories';
@@ -87,7 +89,12 @@ export async function ensureIndexes(): Promise<void> {
 export async function resolvePostCategories(
   values: readonly string[] | null | undefined
 ): Promise<ResolvedCategories> {
-  if (!values || values.length === 0) return { categories: [], unmatched: [] };
+  // Only genuinely empty input skips the read. The old `!values ||
+  // values.length === 0` also swallowed `0`, `false` and `''` — a `length` of
+  // `undefined` on a non-array is a shape problem, not emptiness, and it has
+  // to reach the resolver to be reported instead of quietly becoming `[]`.
+  if (values === null || values === undefined) return { categories: [], unmatched: [] };
+  if (Array.isArray(values) && values.length === 0) return { categories: [], unmatched: [] };
 
   const col = await getCollection('nbk_categories');
   const refs = (await col
@@ -109,7 +116,13 @@ async function normalizeCategoriesForWrite(
   values: readonly string[] | null | undefined,
   context: string
 ): Promise<string[]> {
-  const { categories, unmatched } = await resolvePostCategories(values);
+  const { categories, unmatched, invalid } = await resolvePostCategories(values);
+  // Two distinct reports, because they mean different things to whoever reads
+  // the log: an unmatched value *was* stored and links up as soon as the
+  // category exists; an invalid one could not be stored at all.
+  if (invalid?.length) {
+    console.warn(`[blogpanel] ${context}: ${invalidCategoryValuesWarning(invalid)}`);
+  }
   if (unmatched.length) {
     console.warn(
       `[blogpanel] ${context}: ${unmatchedCategoryWarning(unmatched, await knownCategoryRefs())}`
@@ -125,12 +138,30 @@ async function normalizeCategoriesForWrite(
  * failure to refresh it must not fail — or roll back — the post write that
  * already succeeded. `next-blogpanel migrate` recomputes every affected count
  * from scratch, so a missed refresh is recoverable.
+ *
+ * "Must not fail the write" is a hard contract, not a preference, and it is
+ * why this takes `unknown` and puts **every** statement inside the try. Every
+ * caller runs it *after* the insert, `$set` or delete has committed, and its
+ * input is `existing.categories` — a field read from a document this package
+ * did not necessarily write. `slugs.filter` sat outside the try, so a legacy
+ * document whose `categories` is a string made `hardDeletePost` delete the row
+ * and *then* throw `slugs.filter is not a function`: a caller told the
+ * operation failed when it had already happened, which is worse than either
+ * outcome on its own.
+ *
+ * `readCategoryField` supplies the reading: a scalar `'engineering'` is one
+ * slug — and genuinely is counted by `updateCategoryPostCount`, since
+ * `{ categories: 'engineering' }` matches a scalar field as well as an array
+ * element — while a number or object is skipped, because no category has a
+ * slug that is not a string and there is nothing to recount. Those are not
+ * reported here: this runs on every write, the document is not being modified,
+ * and `next-blogpanel migrate` already names such documents.
  */
-async function refreshCategoryCounts(slugs: readonly string[]): Promise<void> {
-  const unique = Array.from(new Set(slugs.filter(Boolean)));
-  if (unique.length === 0) return;
-
+async function refreshCategoryCounts(slugs: unknown): Promise<void> {
   try {
+    const unique = Array.from(new Set(readCategoryField(slugs).values.filter(Boolean)));
+    if (unique.length === 0) return;
+
     await Promise.all(unique.map((slug) => updateCategoryPostCount(slug)));
   } catch (error) {
     console.warn('[blogpanel] Failed to refresh category postCount:', error);
@@ -236,7 +267,14 @@ export async function updatePost(
       contentHTML: existing.contentHTML,
       savedAt: new Date(),
     };
-    const revisions = [...(existing.revisions || []), revision].slice(-10);
+    // Same defect as the `categories` spread below, three lines away and found
+    // while fixing it: `existing.revisions` is a stored field, and `|| []`
+    // only covers the missing case. A scalar spread its characters into the
+    // revision history and a number threw. Nothing in this package writes
+    // anything but an array, so a non-array here is data this package did not
+    // author — which is exactly when it must not be shredded.
+    const previous = Array.isArray(existing.revisions) ? existing.revisions : [];
+    const revisions = [...previous, revision].slice(-10);
     updates.revisions = revisions;
     updates.version = (existing.version || 1) + 1;
   }
@@ -249,9 +287,15 @@ export async function updatePost(
 
   // Both sides: a post that left a category changes that category's count too,
   // and so does a status change, since only published posts are counted.
+  //
+  // Read through `readCategoryField` rather than spread through a cast. This
+  // runs after the `$set` has committed, and `existing.categories` is whatever
+  // the stored document holds: the cast was a lie that spread a legacy string
+  // into its characters and threw outright on a number, reporting a failure
+  // for an update that had already landed.
   await refreshCategoryCounts([
-    ...((existing.categories as string[]) || []),
-    ...((updates.categories as string[]) || []),
+    ...readCategoryField(existing.categories).values,
+    ...readCategoryField(updates.categories).values,
   ]);
 
   return (await col.findOne({ _id: objectId })) as unknown as BlogPost;
@@ -267,9 +311,11 @@ export async function deletePost(id: string): Promise<boolean> {
   );
 
   // Archiving takes the post out of every published listing, so the counts
-  // that include it are now wrong.
+  // that include it are now wrong. The field goes in unread and uncast — the
+  // archive has already committed, and `refreshCategoryCounts` is the one
+  // place that decides what a stored `categories` means.
   if (result.modifiedCount > 0) {
-    await refreshCategoryCounts((existing?.categories as string[]) || []);
+    await refreshCategoryCounts(existing?.categories);
   }
 
   return result.modifiedCount > 0;
@@ -286,7 +332,7 @@ export async function hardDeletePost(id: string): Promise<boolean> {
   // now — whoever adds a hard-delete route inherits correct counts instead of
   // a category listing that counts a post that no longer exists.
   if (result.deletedCount > 0) {
-    await refreshCategoryCounts((existing?.categories as string[]) || []);
+    await refreshCategoryCounts(existing?.categories);
   }
 
   return result.deletedCount > 0;

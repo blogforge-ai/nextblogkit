@@ -81,12 +81,14 @@ export { absoluteUrl, isAbsoluteUrl } from './lib/url';
 // `resolveCategorySlugs` for writing, `categoryLabel` for display.
 export {
   resolveCategorySlugs,
+  readCategoryField,
   categoryLabel,
   humanizeSlug,
   normalizeCategoryKey,
   unmatchedCategoryWarning,
+  invalidCategoryValuesWarning,
 } from './lib/categories';
-export type { CategoryRef, ResolvedCategories } from './lib/categories';
+export type { CategoryRef, ResolvedCategories, CategoryFieldValues } from './lib/categories';
 
 // JSON-LD node builders shared by lib/seo.ts and BlogPostPage
 export { blogNode } from './lib/jsonld';

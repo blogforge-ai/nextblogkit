@@ -8,7 +8,7 @@ import {
   resolvePostCategories,
   listCategories,
 } from '../lib/db';
-import { unmatchedCategoryWarning } from '../lib/categories';
+import { unmatchedCategoryWarning, invalidCategoryValuesWarning } from '../lib/categories';
 import { CreatePostSchema, UpdatePostSchema, type PostStatus } from '../lib/types';
 import {
   jsonSuccess,
@@ -28,16 +28,28 @@ import {
  * would turn a request that returns 201 today into a 400 the moment a working
  * integration upgrades, over data this release is otherwise able to accept.
  * Silence was the third option, and silence is the bug being fixed.
+ *
+ * A value that is not a string at all gets its own message: `CreatePostSchema`
+ * turns that into a 400 before this runs, so it is unreachable from a route
+ * today — but this function is the API layer's whole account of what happened
+ * to the categories it was sent, and it should not be the one place that has
+ * nothing to say about a value that was dropped.
  */
 async function categoryWarnings(
   values: readonly string[] | null | undefined
 ): Promise<string[] | undefined> {
-  if (!values || values.length === 0) return undefined;
+  if (values === null || values === undefined) return undefined;
+  if (Array.isArray(values) && values.length === 0) return undefined;
 
-  const { unmatched } = await resolvePostCategories(values);
-  if (unmatched.length === 0) return undefined;
+  const { unmatched, invalid } = await resolvePostCategories(values);
+  const warnings: string[] = [];
 
-  return [unmatchedCategoryWarning(unmatched, await listCategories())];
+  if (invalid?.length) warnings.push(invalidCategoryValuesWarning(invalid));
+  if (unmatched.length) {
+    warnings.push(unmatchedCategoryWarning(unmatched, await listCategories()));
+  }
+
+  return warnings.length ? warnings : undefined;
 }
 
 export async function GET(request: Request) {
