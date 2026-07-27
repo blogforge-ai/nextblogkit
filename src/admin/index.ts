@@ -6,6 +6,7 @@ export { MediaLibrary } from './MediaLibrary';
 export { CategoryManager } from './CategoryManager';
 export { SettingsPage } from './SettingsPage';
 export { SEOPanel } from './SEOPanel';
+export { AuditLog } from './AuditLog';
 export {
   useAdminApi,
   setApiBase,

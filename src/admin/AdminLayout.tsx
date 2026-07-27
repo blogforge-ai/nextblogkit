@@ -11,6 +11,30 @@ interface AdminLayoutProps {
   basePath?: string;
 }
 
+/**
+ * The Audit Log item is listed unconditionally, alongside every other item,
+ * even though its route (`audit:read`) is admin-only: an editor or author who
+ * clicks it gets a 403 rather than data. That is a real regression against
+ * the ideal ("no link to a page you can't use") — closing it properly means
+ * this layout has to know the signed-in principal's *role*, and there is
+ * currently no way for it to learn that. The panel authenticates with a
+ * bearer key held in sessionStorage; the key is verified on every page load
+ * via a bare `/settings` ping whose response this component never inspects
+ * beyond `res.ok`; and no route today reports the calling principal's role
+ * back to the client at all. Threading the role through would mean adding a
+ * "who am I" response — a new field on an existing route, or a new endpoint
+ * — and plumbing that value through both the session-restore check and the
+ * login form below, none of which is this task's declared scope (its listed
+ * files are this component, the audit route, the admin export, the scaffold
+ * template and tsup config). That is a materially bigger change than a
+ * nav-entry addition, so it was deliberately left undone here and is called
+ * out as a concern rather than half-built.
+ *
+ * Note this is *not* precedented by the Settings item: Settings' GET has no
+ * permission gate at all (only its PUT is admin-only), so a non-admin who
+ * clicks Settings can view the page and simply can't save — a softer
+ * degradation than Audit Log's all-or-nothing 403 on the read itself.
+ */
 function buildNavItems(adminPath: string) {
   return [
     { label: 'Dashboard', href: adminPath, icon: '📊' },
@@ -18,6 +42,7 @@ function buildNavItems(adminPath: string) {
     { label: 'New Post', href: `${adminPath}/new`, icon: '✏️' },
     { label: 'Media', href: `${adminPath}/media`, icon: '🖼️' },
     { label: 'Categories', href: `${adminPath}/categories`, icon: '📁' },
+    { label: 'Audit Log', href: `${adminPath}/audit`, icon: '📜' },
     { label: 'Settings', href: `${adminPath}/settings`, icon: '⚙️' },
   ];
 }

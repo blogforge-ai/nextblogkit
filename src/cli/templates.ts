@@ -555,6 +555,15 @@ export default function AdminSettings() {
 }
 `,
     },
+    {
+      path: `${adminDir}/audit/page.tsx`,
+      content: `import { AuditLog } from 'next-blogpanel/admin';
+
+export default function AdminAudit() {
+  return <AuditLog />;
+}
+`,
+    },
 
     // ---- API Routes ----
     {
@@ -585,6 +594,11 @@ export default function AdminSettings() {
     {
       path: `${apiDir}/tokens/route.ts`,
       content: `export { GET, POST, DELETE } from 'next-blogpanel/api/tokens';
+`,
+    },
+    {
+      path: `${apiDir}/audit/route.ts`,
+      content: `export { GET } from 'next-blogpanel/api/audit';
 `,
     },
     {
