@@ -97,6 +97,17 @@ describe('resolveCategorySlugs — a `categories` that is not an array', () => {
     ]);
   });
 
+  it('does not propagate a throwing iterator — "total" has to be literally true', () => {
+    const hostile = {
+      *[Symbol.iterator](): Generator<string> {
+        throw new Error('boom');
+      },
+    };
+    expect(() => resolve(hostile)).not.toThrow();
+    expect(resolve(hostile).categories).toEqual([]);
+    expect(resolve(hostile).invalid).toHaveLength(1);
+  });
+
   it('survives a value that cannot be JSON-stringified', () => {
     const circular: Record<string, unknown> = {};
     circular.self = circular;
@@ -153,5 +164,13 @@ describe('invalidCategoryValuesWarning', () => {
     expect(message).toContain('number 42');
     expect(message).toContain('post.categories');
     expect(message.toLowerCase()).toContain('not stored');
+  });
+
+  it('does not read as reassurance that the post kept working', () => {
+    // "Everything else in the field was stored as normal" is true of the field
+    // and useless to someone whose post just did (or did not) lose its
+    // categories. The message has to say which.
+    const message = invalidCategoryValuesWarning(['number 42']);
+    expect(message).toContain('existing categories');
   });
 });

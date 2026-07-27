@@ -19,6 +19,7 @@ import { calculateReadingTime, countWords, extractTextFromBlocks } from './readi
 import {
   resolveCategorySlugs,
   readCategoryField,
+  describeCategoryValue,
   unmatchedCategoryWarning,
   invalidCategoryValuesWarning,
   type CategoryRef,
@@ -237,11 +238,43 @@ export async function updatePost(
 
   // Only when the update mentions categories: `UpdatePostSchema` is a partial,
   // and an absent key must leave the stored value alone.
-  if (input.categories) {
-    updates.categories = await normalizeCategoriesForWrite(
-      input.categories,
-      `updatePost(${id})`
-    );
+  //
+  // `'categories' in input`, not `if (input.categories)`. The truthy gate was
+  // the same too-narrow guard as the last two rounds, one level up: `''`, `0`,
+  // `false` and `null` are *mentions*, so they skipped normalisation entirely
+  // — and then rode the `...input` spread into `$set` as raw scalars, over the
+  // post's array, with nothing logged. That is silent data loss producing
+  // exactly the document shape that makes every component mapping the field
+  // throw. `updates.categories` is deleted first so the raw value can never
+  // survive the spread by any route, including `{categories: undefined}`,
+  // which the driver otherwise stores as `null`.
+  if ('categories' in input) {
+    delete updates.categories;
+
+    if (input.categories !== undefined) {
+      const resolved = await normalizeCategoriesForWrite(
+        input.categories,
+        `updatePost(${id})`
+      );
+
+      // An array is the only shape that can say "make this empty", and `[]`
+      // still clears the field — that is a real instruction and the documented
+      // way to remove a post's categories. A value that yields nothing usable
+      // is not that instruction: clearing on it would destroy the post's
+      // categories on the strength of a value we have just reported as
+      // unreadable, which is the same guess-and-lose this release exists to
+      // remove. The field is left exactly as it is, and the log says so.
+      if (Array.isArray(input.categories) || resolved.length > 0) {
+        updates.categories = resolved;
+      } else {
+        console.warn(
+          `[blogpanel] updatePost(${id}): \`categories\` was ` +
+            `${describeCategoryValue(input.categories)}, which holds no category value, so the ` +
+            `post's existing categories were left unchanged. Send an array of slugs to set them, ` +
+            `or [] to clear them.`
+        );
+      }
+    }
   }
 
   if (input.slug && input.slug !== existing.slug) {

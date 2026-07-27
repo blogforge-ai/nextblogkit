@@ -150,6 +150,18 @@ A value that is **not a string** cannot be a category — it cannot be matched, 
 
 Pass an array. This is a guard against silent corruption, not an interface.
 
+`updatePost` has one extra rule, because it can destroy something a create cannot. An update that **mentions** `categories` but carries no readable value in it — `''`, `'   '`, `0`, `false`, `null`, `42`, `{…}` — leaves the post's existing categories **exactly as they are** and says so on the console. Clearing them would mean deleting data on the strength of a value the package has just reported it could not read.
+
+```js
+updatePost(id, { categories: ['engineering'] })  // → ['engineering']
+updatePost(id, { categories: [] })               // → []            (the way to clear)
+updatePost(id, { categories: 'engineering' })    // → ['engineering']
+updatePost(id, { categories: '' })               // → unchanged, warned
+updatePost(id, { })                              // → unchanged, silent (not mentioned)
+```
+
+**An empty array is the way to clear the field.** It is the one shape that unambiguously says "make this empty". Before 1.1.1 a falsy value bypassed all of this and `$set` the raw scalar — `categories: ""` — over the array.
+
 ### Migrating posts that already store names
 
 Before 1.1.0 nothing validated this field, so posts created through the API may have category names stored in it. Normalising writes does nothing for data already in the database:

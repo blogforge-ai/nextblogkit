@@ -118,18 +118,30 @@ export interface CategoryFieldValues {
 export function readCategoryField(field: unknown): CategoryFieldValues {
   if (field === null || field === undefined) return { values: [], invalid: [] };
 
-  const items: readonly unknown[] = Array.isArray(field)
-    ? field
-    : typeof field === 'string' || !isIterable(field)
-      ? [field]
-      : Array.from(field);
+  // "Never throws" is a promise this function makes in its own documentation
+  // and is now a public export of, so it has to be literally true rather than
+  // true of the inputs anyone expects. Reading the value is the only step that
+  // runs foreign code — `Symbol.iterator` can be a throwing getter and
+  // `Array.from` runs a foreign iterator to completion — so it is the step
+  // that is wrapped. Unreachable from BSON or JSON; reachable from any caller
+  // handing us an object it built itself.
+  let items: readonly unknown[];
+  try {
+    items = Array.isArray(field)
+      ? field
+      : typeof field === 'string' || !isIterable(field)
+        ? [field]
+        : Array.from(field);
+  } catch {
+    return { values: [], invalid: ['a value whose own iterator threw'] };
+  }
 
   const values: string[] = [];
   const invalid: string[] = [];
 
   for (const item of items) {
     if (typeof item === 'string') values.push(item);
-    else if (item !== null && item !== undefined) invalid.push(describeValue(item));
+    else if (item !== null && item !== undefined) invalid.push(describeCategoryValue(item));
   }
 
   return { values, invalid };
@@ -143,20 +155,32 @@ function isIterable(value: unknown): value is Iterable<unknown> {
   );
 }
 
-/** `42` → `number 42`, `{a:1}` → `object {"a":1}`. Type included: it is half the diagnosis. */
-function describeValue(value: unknown): string {
-  if (typeof value === 'object') {
+/**
+ * `42` → `number 42`, `{a:1}` → `object {"a":1}`. Type included: it is half
+ * the diagnosis, since the mistake is usually the shape rather than the value.
+ *
+ * Total, like everything else on this path — a helper whose only job is to
+ * describe a bad value must never be the thing that throws on one.
+ */
+export function describeCategoryValue(value: unknown): string {
+  if (typeof value === 'object' && value !== null) {
     try {
       const json = JSON.stringify(value);
       if (json !== undefined) return `object ${json}`;
     } catch {
       // Circular, a throwing `toJSON`, a BigInt inside — the shape is all
-      // that is left, and a reporting helper must never be the thing that
-      // throws.
+      // that is left.
     }
+    // Cannot throw: it never calls the value's own `toString`.
     return `object ${Object.prototype.toString.call(value)}`;
   }
-  return `${typeof value} ${String(value)}`;
+
+  try {
+    return `${typeof value} ${String(value)}`;
+  } catch {
+    // A `Symbol.toPrimitive` that throws, a revoked Proxy.
+    return `${typeof value} (uninspectable)`;
+  }
 }
 
 /**
@@ -353,13 +377,21 @@ export function unmatchedCategoryWarning(
  * the value, because the type is the actual mistake — a caller sending
  * `categories: "Engineering"` or `categories: {slug: "engineering"}` has a bug
  * in the shape they are sending, not in the value.
+ *
+ * It also has to say what happened to the *post*, not only to the field.
+ * "Everything else in the field was stored as normal" is true and useless to
+ * someone whose post may just have lost its categories: a reader needs to know
+ * whether anything was written, and a warning must never read as reassurance.
  */
 export function invalidCategoryValuesWarning(invalid: readonly string[]): string {
   return (
     `${invalid.length} category value(s) were not strings and were not stored: ${invalid.join(', ')}. ` +
     `post.categories is an array of category slugs; a value of any other type cannot be matched, ` +
     `counted in postCount, routed to a category URL or rendered as a label, and coercing one would ` +
-    `write a category nobody named. Everything else in the field was stored as normal. ` +
+    `write a category nobody named. Any usable string values in the same field were stored as normal. ` +
+    `If there were none, nothing was written from this field at all: a create stores no categories, ` +
+    `and an update leaves the post's existing categories exactly as they were rather than clearing ` +
+    `them on a value it could not read. ` +
     `A single category is still an array: ["engineering"], not "engineering".`
   );
 }

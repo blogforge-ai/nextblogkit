@@ -18,6 +18,7 @@
  *     able to conclude the operation did not happen.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { ObjectId } from 'mongodb';
 import {
   createCategory,
   createPost,
@@ -64,6 +65,11 @@ async function insertLegacyPost(categories: unknown, slug = 'legacy'): Promise<s
     updatedAt: new Date(),
   } as never);
   return result.insertedId.toString();
+}
+
+/** Everything `console.warn` was told this test, as one string. */
+function warned(): string {
+  return vi.mocked(console.warn).mock.calls.flat().join(' ');
 }
 
 async function storedCategories(slug: string): Promise<unknown> {
@@ -186,6 +192,104 @@ describe('updatePost — a legacy document whose `categories` is not an array', 
     expect(updated!.categories).toEqual(['ai-search-discovery']);
     expect(await postCount('engineering')).toBe(0);
     expect(await postCount('ai-search-discovery')).toBe(1);
+  });
+});
+
+describe('updatePost — a falsy `categories` is a mention, not an absence', () => {
+  /**
+   * `if (input.categories)` let `''`, `0` and `false` skip normalisation
+   * entirely — and then `updates = { ...input }` `$set` the raw scalar over
+   * the post's array. Silent, unwarned data loss, producing exactly the
+   * document shape that makes every component mapping the field throw.
+   */
+  async function postWithCategories(): Promise<string> {
+    const post = await createPost(input(['Engineering']));
+    return post._id.toString();
+  }
+
+  async function categoriesOf(id: string): Promise<unknown> {
+    const posts = await getCollection('nbk_posts');
+    const doc = await posts.findOne({ _id: new ObjectId(id) });
+    return doc!.categories;
+  }
+
+  for (const [label, value] of [
+    ["an empty string", ''],
+    ['zero', 0],
+    ['false', false],
+    ['a whitespace-only string', '   '],
+    ['a number naming no category', 42],
+    ['an object', { slug: 'engineering' }],
+    ['null', null],
+  ] as const) {
+    it(`leaves the stored array alone, and says so, for ${label}`, async () => {
+      const id = await postWithCategories();
+
+      const updated = await updatePost(id, { categories: value } as unknown as UpdatePostInput);
+
+      expect(updated!.categories).toEqual(['engineering']);
+      expect(await categoriesOf(id)).toEqual(['engineering']);
+      expect(warned()).toContain('left unchanged');
+    });
+
+    it(`never stores the scalar itself for ${label}`, async () => {
+      const id = await postWithCategories();
+      await updatePost(id, { categories: value } as unknown as UpdatePostInput);
+      // The crash shape: `post.categories.map` on a non-array takes out
+      // BlogCard, BlogPostPage and the admin PostList.
+      expect(Array.isArray(await categoriesOf(id))).toBe(true);
+    });
+  }
+
+  it('applies the rest of the update while leaving the field alone', async () => {
+    const id = await postWithCategories();
+    const updated = await updatePost(id, {
+      title: 'Renamed',
+      categories: '',
+    } as unknown as UpdatePostInput);
+
+    expect(updated!.title).toBe('Renamed');
+    expect(updated!.categories).toEqual(['engineering']);
+  });
+
+  it('still clears the field for an explicit empty array', async () => {
+    // `[]` is the one shape that unambiguously says "make this empty", and it
+    // has to keep working — this is the documented way to remove categories.
+    const id = await postWithCategories();
+    const updated = await updatePost(id, { categories: [] } as UpdatePostInput);
+
+    expect(updated!.categories).toEqual([]);
+    expect(await postCount('engineering')).toBe(0);
+  });
+
+  it('still clears the field for an array of blanks', async () => {
+    const id = await postWithCategories();
+    const updated = await updatePost(id, { categories: ['', '  '] } as UpdatePostInput);
+    expect(updated!.categories).toEqual([]);
+  });
+
+  it('leaves the field alone when the update never mentions it', async () => {
+    const id = await postWithCategories();
+    const updated = await updatePost(id, { title: 'Renamed' } as UpdatePostInput);
+
+    expect(updated!.categories).toEqual(['engineering']);
+    expect(warned()).toBe('');
+  });
+
+  it('treats an explicit undefined as "not mentioned", not as "clear"', async () => {
+    const id = await postWithCategories();
+    const updated = await updatePost(id, { categories: undefined } as UpdatePostInput);
+
+    expect(updated!.categories).toEqual(['engineering']);
+  });
+
+  it('still applies a usable value', async () => {
+    const id = await postWithCategories();
+    const updated = await updatePost(id, {
+      categories: ['ai-search-discovery'],
+    } as UpdatePostInput);
+
+    expect(updated!.categories).toEqual(['ai-search-discovery']);
   });
 });
 
