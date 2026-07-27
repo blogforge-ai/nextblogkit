@@ -45,5 +45,6 @@ export { generateSitemap } from './sitemap';
 export { generateRSSFeed } from './rss';
 export { processImage, ImageTooLargeError } from './image';
 export type { ProcessedImage } from './image';
+export { recordAudit, listAudit, toAuditPrincipal } from './audit';
 
 export type * from './types';

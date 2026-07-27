@@ -145,6 +145,9 @@ const defaultConfig: BlogPanelConfig = {
     },
   },
   hooks: {},
+  audit: {
+    retentionDays: 90,
+  },
 };
 
 /**
@@ -167,6 +170,7 @@ function mergeConfig(base: BlogPanelConfig, userConfig?: BlogPanelUserConfig): B
       variables: { ...base.theme.variables, ...userConfig?.theme?.variables },
     },
     hooks: { ...base.hooks, ...userConfig?.hooks },
+    audit: { ...base.audit, ...userConfig?.audit },
   };
 }
 

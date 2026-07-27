@@ -1,6 +1,7 @@
 import { getSettings, updateSettings } from '../lib/db';
 import { BlogSettingsSchema } from '../lib/types';
 import { jsonSuccess, jsonError, requireAuth, requirePermission } from './middleware';
+import { recordAudit, toAuditPrincipal } from '../lib/audit';
 
 export async function GET(request: Request) {
   try {
@@ -31,6 +32,14 @@ export async function PUT(request: Request) {
     }
 
     const settings = await updateSettings(parsed.data);
+
+    await recordAudit({
+      principal: toAuditPrincipal(auth.principal),
+      action: 'settings:write',
+      resource: { type: 'settings', id: 'global' },
+      summary: 'Updated blog settings',
+    });
+
     return jsonSuccess(settings);
   } catch (error) {
     console.error('[blogpanel] PUT /settings error:', error);

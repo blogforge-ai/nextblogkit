@@ -74,6 +74,11 @@ export { generateRSSFeed } from './lib/rss';
 export { processImage, ImageTooLargeError } from './lib/image';
 export type { ProcessedImage } from './lib/image';
 
+// Audit trail — best-effort, append-only. `recordAudit` never throws;
+// `listAudit` reads it back, newest first, filterable by principal and
+// resource type.
+export { recordAudit, listAudit, toAuditPrincipal } from './lib/audit';
+
 // URLs
 export { absoluteUrl, isAbsoluteUrl } from './lib/url';
 
@@ -125,4 +130,6 @@ export type {
   SEOCheck,
   SEOCheckStatus,
   SEOOverallScore,
+  AuditEntry,
+  AuditListQuery,
 } from './lib/types';

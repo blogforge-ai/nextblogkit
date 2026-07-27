@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ObjectId } from 'mongodb';
-import type { Role } from './permissions';
+import type { Role, Action } from './permissions';
 
 /**
  * A URL that points at an image this install stores.
@@ -529,6 +529,10 @@ export interface BlogPanelConfig {
     beforeDelete?: (post: BlogPost) => Promise<void>;
     onMediaUpload?: (media: Media) => Promise<void>;
   };
+  audit: {
+    /** Days to retain audit entries. 0 disables expiry. */
+    retentionDays: number;
+  };
 }
 
 /**
@@ -541,7 +545,7 @@ export interface BlogPanelConfig {
  * not the behaviour.
  */
 export type BlogPanelUserConfig = Partial<
-  Omit<BlogPanelConfig, 'editor' | 'seo' | 'auth' | 'features' | 'theme' | 'hooks'>
+  Omit<BlogPanelConfig, 'editor' | 'seo' | 'auth' | 'features' | 'theme' | 'hooks' | 'audit'>
 > & {
   editor?: Partial<BlogPanelConfig['editor']>;
   seo?: Partial<BlogPanelConfig['seo']>;
@@ -549,6 +553,7 @@ export type BlogPanelUserConfig = Partial<
   features?: Partial<BlogPanelConfig['features']>;
   theme?: Partial<BlogPanelConfig['theme']>;
   hooks?: Partial<BlogPanelConfig['hooks']>;
+  audit?: Partial<BlogPanelConfig['audit']>;
 };
 
 // ============================================================
@@ -570,4 +575,42 @@ export interface MediaListQuery {
   page?: number;
   limit?: number;
   mimeType?: string;
+}
+
+// ============================================================
+// Audit
+// ============================================================
+
+/**
+ * One row of the append-only audit trail (`nbk_audit`). Written by
+ * `recordAudit` (`./audit`) from the route handler for every mutation of
+ * posts, categories, media, settings and tokens — reads are never logged,
+ * and neither is this called from `db.ts`: the acting principal is only in
+ * scope at the route, once `requireAuth` has resolved it.
+ */
+export interface AuditEntry {
+  _id: ObjectId;
+  at: Date;
+  principal: { kind: 'master' | 'token'; id?: string; name?: string; role?: Role };
+  action: Action;
+  resource: {
+    type: 'post' | 'category' | 'media' | 'settings' | 'token';
+    id?: string;
+    /**
+     * The resource's human name at the time of the action — a post title, a
+     * category name. Stored redundantly (rather than looked up later from
+     * `id`) so the entry stays readable after the resource itself is
+     * deleted, which is the case this log most exists to answer: "deleted
+     * post 65f2a…" alone tells nobody what was actually deleted.
+     */
+    label?: string;
+  };
+  summary: string;
+}
+
+export interface AuditListQuery {
+  page?: number;
+  limit?: number;
+  principalId?: string;
+  resourceType?: AuditEntry['resource']['type'];
 }

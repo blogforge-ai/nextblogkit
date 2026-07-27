@@ -7,6 +7,7 @@ import {
 } from '../lib/db';
 import { CreateCategorySchema, UpdateCategorySchema } from '../lib/types';
 import { jsonSuccess, jsonError, requireAuth, requirePermission, getSearchParams } from './middleware';
+import { recordAudit, toAuditPrincipal } from '../lib/audit';
 
 export async function GET(request: Request) {
   try {
@@ -42,6 +43,14 @@ export async function POST(request: Request) {
     }
 
     const category = await createCategory(parsed.data);
+
+    await recordAudit({
+      principal: toAuditPrincipal(auth.principal),
+      action: 'categories:write',
+      resource: { type: 'category', id: String(category._id), label: category.name },
+      summary: `Created category "${category.name}"`,
+    });
+
     return jsonSuccess(category, undefined, 201);
   } catch (error) {
     console.error('[blogpanel] POST /categories error:', error);
@@ -71,6 +80,13 @@ export async function PUT(request: Request) {
     const category = await updateCategory(id, parsed.data);
     if (!category) return jsonError('NOT_FOUND', 'Category not found', 404);
 
+    await recordAudit({
+      principal: toAuditPrincipal(auth.principal),
+      action: 'categories:write',
+      resource: { type: 'category', id: String(category._id), label: category.name },
+      summary: `Updated category "${category.name}"`,
+    });
+
     return jsonSuccess(category);
   } catch (error) {
     console.error('[blogpanel] PUT /categories error:', error);
@@ -91,6 +107,13 @@ export async function DELETE(request: Request) {
 
     const deleted = await deleteCategory(id);
     if (!deleted) return jsonError('NOT_FOUND', 'Category not found', 404);
+
+    await recordAudit({
+      principal: toAuditPrincipal(auth.principal),
+      action: 'categories:write',
+      resource: { type: 'category', id, label: deleted.name },
+      summary: `Deleted category "${deleted.name}"`,
+    });
 
     return jsonSuccess({ deleted: true });
   } catch (error) {

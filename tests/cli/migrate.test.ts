@@ -1,6 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { getDb } from '../../src/lib/db';
 import { migrate } from '../../src/cli/migrate';
+import { resetConfig, setConfig } from '../../src/lib/config';
+
+const SCAFFOLDED = { basePath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog' };
 
 describe('migrate', () => {
   beforeEach(async () => {
@@ -68,5 +71,67 @@ describe('migrate', () => {
     const idx = indexes.find((i) => i.key.storageKey === 1);
     expect(idx).toBeDefined();
     expect(idx!.unique).toBe(true);
+  });
+});
+
+describe('migrate — audit trail TTL index', () => {
+  beforeEach(async () => {
+    const db = await getDb();
+    await db.collection('nbk_audit').dropIndexes().catch(() => {});
+  });
+
+  // Every test in this block installs its own config (or deliberately none),
+  // so it must not leak into other files that assume a scaffolded runtime
+  // (tests/setup.ts installs one for everyone else).
+  afterEach(() => {
+    resetConfig();
+    setConfig(SCAFFOLDED);
+  });
+
+  it('creates a TTL index on `at` sized from the configured retentionDays', async () => {
+    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 45 } });
+    await migrate();
+
+    const db = await getDb();
+    const indexes = await db.collection('nbk_audit').indexes();
+    const idx = indexes.find((i) => i.key.at === 1);
+    expect(idx).toBeDefined();
+    expect(idx!.expireAfterSeconds).toBe(45 * 86400);
+  });
+
+  it('falls back to the 90-day default when config was never installed', async () => {
+    // Simulates the gap the brief warns about: the generated setup module
+    // was never imported, so getConfig() has nothing but its own defaults.
+    resetConfig();
+
+    await migrate();
+
+    const db = await getDb();
+    const indexes = await db.collection('nbk_audit').indexes();
+    const idx = indexes.find((i) => i.key.at === 1);
+    expect(idx).toBeDefined();
+    expect(idx!.expireAfterSeconds).toBe(90 * 86400);
+  });
+
+  it('does not create a TTL index when retentionDays is 0 (expiry disabled)', async () => {
+    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 0 } });
+    await migrate();
+
+    const db = await getDb();
+    const indexes = await db.collection('nbk_audit').indexes();
+    const idx = indexes.find((i) => i.key.at === 1);
+    expect(idx).toBeUndefined();
+  });
+
+  it('a second migrate() with the same config is a true no-op', async () => {
+    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 30 } });
+    await migrate();
+    const db = await getDb();
+    const first = await db.collection('nbk_audit').indexes();
+
+    await migrate();
+    const second = await db.collection('nbk_audit').indexes();
+
+    expect(second).toEqual(first);
   });
 });

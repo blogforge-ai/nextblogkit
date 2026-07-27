@@ -1,5 +1,6 @@
 import { getDb, ensureIndexes } from '../lib/db';
 import { resolveCategorySlugs, type CategoryRef } from '../lib/categories';
+import { getConfig } from '../lib/config';
 
 /**
  * 1.0.x → 1.1.0: `post.categories` values that are category *names* become
@@ -180,6 +181,23 @@ export async function migrate(): Promise<void> {
   if (unroled > 0) {
     await tokens.updateMany({ role: { $exists: false } }, { $set: { role: 'admin' } });
     console.log(`  ✓ Backfilled ${unroled} API token(s) to role 'admin'`);
+  }
+
+  // 1.1.x → 1.2.0: the audit trail's retention window, as a TTL index on
+  // `at`. `getConfig()` never throws — it falls back to its own baked-in
+  // defaults when nothing has installed a configuration in this process
+  // (the generated setup module only reaches the server once it is
+  // imported) — but the `?? 90` here is the actual guarantee: an audit log
+  // that silently stopped being written because of a config gap would be
+  // worse than one running with the wrong retention window. `0` disables
+  // expiry entirely for anyone who wants to keep every entry.
+  const retentionDays = getConfig().audit?.retentionDays ?? 90;
+  if (retentionDays > 0) {
+    await db.collection('nbk_audit').createIndex(
+      { at: 1 },
+      { expireAfterSeconds: retentionDays * 86400 }
+    );
+    console.log(`  ✓ Audit TTL index ensured (retention: ${retentionDays} day(s))`);
   }
 
   await ensureIndexes();

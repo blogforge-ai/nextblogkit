@@ -8,6 +8,7 @@ import {
 import type { StorageProvider } from '../lib/storage';
 import { processImage, ImageTooLargeError } from '../lib/image';
 import { getConfig, ConfigNotInstalledError } from '../lib/config';
+import { recordAudit, toAuditPrincipal } from '../lib/audit';
 import {
   jsonSuccess,
   jsonError,
@@ -146,6 +147,13 @@ export async function POST(request: Request) {
       throw error;
     }
 
+    await recordAudit({
+      principal: toAuditPrincipal(auth.principal),
+      action: 'media:upload',
+      resource: { type: 'media', id: String(media._id), label: media.originalName },
+      summary: `Uploaded media "${media.originalName}"`,
+    });
+
     return jsonSuccess(media, undefined, 201);
   } catch (error) {
     console.error('[blogpanel] POST /media error:', error);
@@ -248,6 +256,13 @@ export async function DELETE(request: Request) {
           `key=${media.storageKey}):`,
         err
       );
+    });
+
+    await recordAudit({
+      principal: toAuditPrincipal(auth.principal),
+      action: 'media:delete',
+      resource: { type: 'media', id, label: media.originalName },
+      summary: `Deleted media "${media.originalName}"`,
     });
 
     // The DB half of this operation genuinely succeeded — the row is gone,

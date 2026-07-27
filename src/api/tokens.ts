@@ -1,6 +1,7 @@
 import { createApiToken, listApiTokens, deleteApiToken } from '../lib/db';
 import { CreateTokenSchema } from '../lib/types';
 import { jsonSuccess, jsonError, requireAuth, requirePermission, getSearchParams } from './middleware';
+import { recordAudit, toAuditPrincipal } from '../lib/audit';
 
 export async function GET(request: Request) {
   try {
@@ -38,6 +39,14 @@ export async function POST(request: Request) {
     }
 
     const { token, plainToken } = await createApiToken(parsed.data.name, parsed.data.role);
+
+    await recordAudit({
+      principal: toAuditPrincipal(auth.principal),
+      action: 'tokens:write',
+      resource: { type: 'token', id: String(token._id), label: token.name },
+      summary: `Created API token "${token.name}" (role: ${token.role})`,
+    });
+
     return jsonSuccess({ ...token, plainToken }, undefined, 201);
   } catch (error) {
     console.error('[blogpanel] POST /tokens error:', error);
@@ -58,6 +67,13 @@ export async function DELETE(request: Request) {
 
     const deleted = await deleteApiToken(id);
     if (!deleted) return jsonError('NOT_FOUND', 'Token not found', 404);
+
+    await recordAudit({
+      principal: toAuditPrincipal(auth.principal),
+      action: 'tokens:write',
+      resource: { type: 'token', id, label: deleted.name },
+      summary: `Deleted API token "${deleted.name}"`,
+    });
 
     return jsonSuccess({ deleted: true });
   } catch (error) {

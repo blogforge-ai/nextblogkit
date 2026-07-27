@@ -11,6 +11,7 @@ import {
 import { unmatchedCategoryWarning, invalidCategoryValuesWarning } from '../lib/categories';
 import { CreatePostSchema, UpdatePostSchema, type PostStatus } from '../lib/types';
 import { canEditPost } from '../lib/permissions';
+import { recordAudit, toAuditPrincipal } from '../lib/audit';
 import {
   jsonSuccess,
   jsonError,
@@ -124,6 +125,14 @@ export async function POST(request: Request) {
     // through `CreatePostSchema`, which has no `ownerId` field, so a
     // client-supplied one (an impersonation attempt) never reaches here.
     const post = await createPost(parsed.data, undefined, auth.principal);
+
+    await recordAudit({
+      principal: toAuditPrincipal(auth.principal),
+      action: 'posts:create',
+      resource: { type: 'post', id: String(post._id), label: post.title },
+      summary: `Created post "${post.title}"`,
+    });
+
     return jsonSuccess(post, undefined, 201, warnings);
   } catch (error) {
     console.error('[blogpanel] POST /posts error:', error);
@@ -169,6 +178,13 @@ export async function PUT(request: Request) {
     const post = await updatePost(id, parsed.data);
     if (!post) return jsonError('NOT_FOUND', 'Post not found', 404);
 
+    await recordAudit({
+      principal: toAuditPrincipal(auth.principal),
+      action: 'posts:update:any',
+      resource: { type: 'post', id: String(post._id), label: post.title },
+      summary: `Updated post "${post.title}"`,
+    });
+
     return jsonSuccess(post, undefined, 200, warnings);
   } catch (error) {
     console.error('[blogpanel] PUT /posts error:', error);
@@ -187,8 +203,19 @@ export async function DELETE(request: Request) {
     const id = params.id;
     if (!id) return jsonError('MISSING_ID', 'Post ID is required');
 
+    // Fetched before the delete so the audit label survives it — deletePost
+    // archives rather than removes the row today, but reading first keeps
+    // this correct even if a future hard-delete route reuses this handler.
+    const existing = await getPostById(id);
     const deleted = await deletePost(id);
     if (!deleted) return jsonError('NOT_FOUND', 'Post not found', 404);
+
+    await recordAudit({
+      principal: toAuditPrincipal(auth.principal),
+      action: 'posts:delete',
+      resource: { type: 'post', id, label: existing?.title },
+      summary: `Deleted post "${existing?.title ?? id}"`,
+    });
 
     return jsonSuccess({ deleted: true });
   } catch (error) {

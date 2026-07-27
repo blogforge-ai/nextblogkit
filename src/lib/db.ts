@@ -696,10 +696,19 @@ export async function updateCategory(
   return (await col.findOne({ _id: objectId })) as unknown as Category | null;
 }
 
-export async function deleteCategory(id: string): Promise<boolean> {
+/**
+ * Returns the deleted document (or `null` if there was none), not a bare
+ * boolean — mirroring `deleteMedia`. The route handler needs the category's
+ * `name` to label the audit entry it records for this delete, and by the
+ * time the row is gone there is no other way to read it back.
+ */
+export async function deleteCategory(id: string): Promise<Category | null> {
   const col = await getCollection('nbk_categories');
-  const result = await col.deleteOne({ _id: new ObjectId(id) });
-  return result.deletedCount > 0;
+  const objectId = new ObjectId(id);
+  const category = await col.findOne({ _id: objectId });
+  if (!category) return null;
+  await col.deleteOne({ _id: objectId });
+  return category as unknown as Category;
 }
 
 export async function listCategories(): Promise<Category[]> {
@@ -841,10 +850,20 @@ export async function listApiTokens(): Promise<ApiToken[]> {
   return (await col.find({}, { projection: { tokenHash: 0 } }).sort({ createdAt: -1 }).toArray()) as unknown as ApiToken[];
 }
 
-export async function deleteApiToken(id: string): Promise<boolean> {
+/**
+ * Returns the deleted document (or `null` if there was none), not a bare
+ * boolean — mirroring `deleteMedia`/`deleteCategory`. The route handler
+ * needs the token's `name` to label the audit entry it records for this
+ * delete, and by the time the row is gone there is no other way to read it
+ * back.
+ */
+export async function deleteApiToken(id: string): Promise<ApiToken | null> {
   const col = await getCollection('nbk_api_tokens');
-  const result = await col.deleteOne({ _id: new ObjectId(id) });
-  return result.deletedCount > 0;
+  const objectId = new ObjectId(id);
+  const token = await col.findOne({ _id: objectId });
+  if (!token) return null;
+  await col.deleteOne({ _id: objectId });
+  return token as unknown as ApiToken;
 }
 
 export async function verifyApiToken(plainToken: string): Promise<ApiToken | null> {
