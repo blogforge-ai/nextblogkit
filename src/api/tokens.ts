@@ -1,11 +1,16 @@
 import { createApiToken, listApiTokens, deleteApiToken } from '../lib/db';
 import { CreateApiTokenSchema } from '../lib/types';
-import { jsonSuccess, jsonError, requireMasterAuth, getSearchParams } from './middleware';
+import { jsonSuccess, jsonError, requireAuth, getSearchParams } from './middleware';
 
 export async function GET(request: Request) {
   try {
-    const authError = requireMasterAuth(request);
-    if (authError) return authError;
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
+    // Temporary inline master-only check — Task 4 replaces this with
+    // requirePermission() once real role-based permissions land.
+    if (auth.principal.kind !== 'master') {
+      return jsonError('FORBIDDEN', 'Admin only', 403);
+    }
 
     const tokens = await listApiTokens();
     return jsonSuccess(tokens);
@@ -17,8 +22,13 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const authError = requireMasterAuth(request);
-    if (authError) return authError;
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
+    // Temporary inline master-only check — Task 4 replaces this with
+    // requirePermission() once real role-based permissions land.
+    if (auth.principal.kind !== 'master') {
+      return jsonError('FORBIDDEN', 'Admin only', 403);
+    }
 
     const body = await request.json();
     const parsed = CreateApiTokenSchema.safeParse(body);
@@ -38,8 +48,13 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const authError = requireMasterAuth(request);
-    if (authError) return authError;
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
+    // Temporary inline master-only check — Task 4 replaces this with
+    // requirePermission() once real role-based permissions land.
+    if (auth.principal.kind !== 'master') {
+      return jsonError('FORBIDDEN', 'Admin only', 403);
+    }
 
     const params = getSearchParams(request);
     const id = params.id;

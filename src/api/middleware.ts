@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getEnvConfig } from '../lib/config';
 import type { ApiErrorResponse } from '../lib/types';
+import type { Principal } from '../lib/permissions';
 
 /**
  * `warnings` is for a request that succeeded but did something the caller
@@ -27,41 +28,42 @@ export function jsonError(code: string, message: string, status = 400): NextResp
   ) as NextResponse<ApiErrorResponse>;
 }
 
-export async function requireAuth(request: Request): Promise<NextResponse<ApiErrorResponse> | null> {
+export type AuthResult =
+  | { ok: true; principal: Principal }
+  | { ok: false; response: NextResponse<ApiErrorResponse> };
+
+export async function requireAuth(request: Request): Promise<AuthResult> {
   const env = getEnvConfig();
   const authHeader = request.headers.get('authorization');
 
   if (!authHeader) {
-    return jsonError('UNAUTHORIZED', 'Authorization header is required', 401);
+    return { ok: false, response: jsonError('UNAUTHORIZED', 'Authorization header is required', 401) };
   }
 
   const token = authHeader.replace(/^Bearer\s+/i, '');
 
-  // Fast path: master key
-  if (token === env.BLOGPANEL_API_KEY) return null;
+  if (token === env.BLOGPANEL_API_KEY) {
+    return { ok: true, principal: { kind: 'master' } };
+  }
 
-  // Check DB tokens
   const { verifyApiToken } = await import('../lib/db');
   const dbToken = await verifyApiToken(token);
-  if (dbToken) return null;
-
-  return jsonError('FORBIDDEN', 'Invalid API key', 403);
-}
-
-export function requireMasterAuth(request: Request): NextResponse<ApiErrorResponse> | null {
-  const env = getEnvConfig();
-  const authHeader = request.headers.get('authorization');
-
-  if (!authHeader) {
-    return jsonError('UNAUTHORIZED', 'Authorization header is required', 401);
+  if (dbToken) {
+    return {
+      ok: true,
+      principal: {
+        kind: 'token',
+        id: String(dbToken._id),
+        name: dbToken.name,
+        // Tokens created before 1.2.0 have no role. Defaulting to 'admin' here
+        // as well as in the migration means an install that upgrades without
+        // running `migrate` still works rather than silently losing access.
+        role: dbToken.role ?? 'admin',
+      },
+    };
   }
 
-  const token = authHeader.replace(/^Bearer\s+/i, '');
-  if (token !== env.BLOGPANEL_API_KEY) {
-    return jsonError('FORBIDDEN', 'Invalid API key', 403);
-  }
-
-  return null;
+  return { ok: false, response: jsonError('FORBIDDEN', 'Invalid API key', 403) };
 }
 
 export function getSearchParams(request: Request) {

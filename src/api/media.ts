@@ -18,8 +18,8 @@ import {
 
 export async function GET(request: Request) {
   try {
-    const authError = await requireAuth(request);
-    if (authError) return authError;
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
 
     const params = getSearchParams(request);
     const result = await listMedia({
@@ -45,8 +45,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const authError = await requireAuth(request);
-    if (authError) return authError;
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
 
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
@@ -171,8 +171,8 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const authError = await requireAuth(request);
-    if (authError) return authError;
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
 
     const params = getSearchParams(request);
     const id = params.id;

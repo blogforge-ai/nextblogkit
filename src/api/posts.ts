@@ -99,8 +99,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const authError = await requireAuth(request);
-    if (authError) return authError;
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
 
     const body = await request.json();
     const parsed = CreatePostSchema.safeParse(body);
@@ -126,8 +126,8 @@ export async function POST(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    const authError = await requireAuth(request);
-    if (authError) return authError;
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
 
     const params = getSearchParams(request);
     const id = params.id;
@@ -155,8 +155,8 @@ export async function PUT(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const authError = await requireAuth(request);
-    if (authError) return authError;
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
 
     const params = getSearchParams(request);
     const id = params.id;

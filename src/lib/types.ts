@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ObjectId } from 'mongodb';
+import type { Role } from './permissions';
 
 /**
  * A URL that points at an image this install stores.
@@ -407,6 +408,7 @@ export interface ApiToken {
   prefix: string;
   lastUsedAt?: Date;
   createdAt: Date;
+  role?: Role;
 }
 
 // ============================================================

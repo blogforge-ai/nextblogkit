@@ -4,8 +4,8 @@ import { jsonSuccess, jsonError, requireAuth } from './middleware';
 
 export async function GET(request: Request) {
   try {
-    const authError = await requireAuth(request);
-    if (authError) return authError;
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
 
     const settings = await getSettings();
     return jsonSuccess(settings);
@@ -17,8 +17,8 @@ export async function GET(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    const authError = await requireAuth(request);
-    if (authError) return authError;
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
 
     const body = await request.json();
     const parsed = BlogSettingsSchema.partial().safeParse(body);
