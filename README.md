@@ -63,7 +63,7 @@ Those two are the only variables you need. Generate the key with `openssl rand -
 
 > The generated `.env.local.example` also contains five `BLOGPANEL_R2_*` placeholder lines. **Delete or comment them out unless you have a real Cloudflare R2 bucket.** All five being set — even to placeholder text — is what switches image storage from MongoDB to R2, and uploads will then fail against credentials that do not exist. See [docs/storage.md](docs/storage.md).
 
-Other optional variables: `BLOGPANEL_MONGODB_DB` (overrides the database named in the URI), `BLOGPANEL_SITE_URL` and `BLOGPANEL_SITE_NAME` (used in meta tags, sitemap and RSS; default to `""` and `"Blog"`), and `BLOGPANEL_STORAGE`.
+Other optional variables: `BLOGPANEL_MONGODB_DB` (overrides the database named in the URI), `BLOGPANEL_SITE_URL` and `BLOGPANEL_SITE_NAME` (used in meta tags, sitemap and RSS; default to `""` and `"Blog"`), `BLOGPANEL_STORAGE`, and `BLOGPANEL_AUDIT_RETENTION_DAYS` (days the audit trail is kept, default 90, `0` for forever — see [docs/configuration.md](docs/configuration.md#audit-retention)).
 
 `BLOGPANEL_SITE_URL` is optional to start but required before you deploy. Images stored in GridFS get root-relative URLs, and `og:image`, `twitter:image`, JSON-LD `image` and RSS `<enclosure>` all have to be absolute — so without it those four are omitted (with a warning) rather than emitted as URLs no crawler can resolve.
 
@@ -73,7 +73,7 @@ Other optional variables: `BLOGPANEL_MONGODB_DB` (overrides the database named i
 npx next-blogpanel migrate
 ```
 
-Creates the MongoDB indexes, including the audit trail's retention (TTL) index. If it finds media documents from a pre-1.0 install it upgrades their schema at the same time, and if it finds API tokens with no role (anything created before 1.2.0) it backfills them to `admin` — the same access they had before roles existed. Safe to re-run. See [docs/api.md — Upgrading to 1.2.0](docs/api.md#upgrading-to-120) if you're upgrading an existing install.
+Creates the MongoDB indexes, including the audit trail's retention (TTL) index, sized from `BLOGPANEL_AUDIT_RETENTION_DAYS` (default 90 days, `0` to keep entries forever) — set it before you run this if 90 days is not what you want, and re-run `migrate` any time you change it. If it finds media documents from a pre-1.0 install it upgrades their schema at the same time, and if it finds API tokens with no role (anything created before 1.2.0) it backfills them to `admin` — the same access they had before roles existed. Safe to re-run. See [docs/api.md — Upgrading to 1.2.0](docs/api.md#upgrading-to-120) if you're upgrading an existing install.
 
 ### 5. Run
 
@@ -139,6 +139,8 @@ export default defineConfig({
 ```
 
 The file only takes effect because `app/next-blogpanel.setup.ts` imports it and calls `setConfig()`, and every scaffolded file imports that module in turn. If you hand-write a route handler or server component that calls a `next-blogpanel` API, import the setup module at the top of it too — [docs/configuration.md](docs/configuration.md#getting-the-config-to-the-server) explains why the import has to be repeated rather than done once.
+
+Audit retention is deliberately *not* in this file: `next-blogpanel migrate` is the only thing that acts on it, it runs as its own process, and it cannot read a TypeScript config file — so it lives in `BLOGPANEL_AUDIT_RETENTION_DAYS` instead. See [docs/configuration.md](docs/configuration.md#audit-retention).
 
 The two image limits are not the same knob and are not interchangeable. `maxUploadSize` (10MB) is the largest file the upload endpoint will accept — anything bigger is rejected with a 413. `maxImageSize` (2MB) is the largest file that will ever be *stored* — anything above it is compressed down, not refused. Full reference: [docs/configuration.md](docs/configuration.md).
 

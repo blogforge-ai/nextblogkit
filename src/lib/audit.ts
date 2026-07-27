@@ -53,7 +53,15 @@ export async function listAudit(
 
   const skip = (page - 1) * limit;
   const [entries, total] = await Promise.all([
-    col.find(filter).sort({ at: -1 }).skip(skip).limit(limit).toArray(),
+    // `_id` breaks ties, and it is not cosmetic. `at` has millisecond
+    // resolution, and a single request routinely writes entries inside one
+    // millisecond, so `{ at: -1 }` alone is not a total order: MongoDB may
+    // return tied documents in any order, and it need not be the same order
+    // twice. Paging with skip/limit over an unstable sort is how a row shows
+    // up on page 1 and page 2, or on neither. ObjectId is unique and
+    // generation-time-ordered, so this makes the sort total and the pagination
+    // repeatable, at no cost — ties are resolved newest-first either way.
+    col.find(filter).sort({ at: -1, _id: -1 }).skip(skip).limit(limit).toArray(),
     col.countDocuments(filter),
   ]);
 

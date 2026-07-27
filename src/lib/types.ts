@@ -525,11 +525,22 @@ export interface BlogPanelConfig {
     beforeDelete?: (post: BlogPost) => Promise<void>;
     onMediaUpload?: (media: Media) => Promise<void>;
   };
-  audit: {
-    /** Days to retain audit entries. 0 disables expiry. */
-    retentionDays: number;
-  };
 }
+
+/*
+ * There is deliberately no `audit` group here.
+ *
+ * Audit retention used to live at `audit.retentionDays`, and it never worked:
+ * the only code that reads it is `next-blogpanel migrate`, which runs as its
+ * own process and never loads `next-blogpanel.config.ts`, so every real run
+ * applied the built-in 90-day default no matter what the file said. An
+ * operator following the documented procedure to keep the log forever got a
+ * 90-day TTL index and lost the trail ninety days later.
+ *
+ * Rather than leave a config key that only tests could reach, retention moved
+ * to `BLOGPANEL_AUDIT_RETENTION_DAYS` — see `resolveAuditRetentionDays` in
+ * ./config.ts for why the environment is the right home for it.
+ */
 
 /**
  * What a user's `next-blogpanel.config.ts` is allowed to contain.
@@ -541,7 +552,7 @@ export interface BlogPanelConfig {
  * not the behaviour.
  */
 export type BlogPanelUserConfig = Partial<
-  Omit<BlogPanelConfig, 'editor' | 'seo' | 'auth' | 'features' | 'theme' | 'hooks' | 'audit'>
+  Omit<BlogPanelConfig, 'editor' | 'seo' | 'auth' | 'features' | 'theme' | 'hooks'>
 > & {
   editor?: Partial<BlogPanelConfig['editor']>;
   seo?: Partial<BlogPanelConfig['seo']>;
@@ -549,7 +560,6 @@ export type BlogPanelUserConfig = Partial<
   features?: Partial<BlogPanelConfig['features']>;
   theme?: Partial<BlogPanelConfig['theme']>;
   hooks?: Partial<BlogPanelConfig['hooks']>;
-  audit?: Partial<BlogPanelConfig['audit']>;
 };
 
 // ============================================================
@@ -578,6 +588,26 @@ export interface MediaListQuery {
 // ============================================================
 
 /**
+ * What an audit entry says happened.
+ *
+ * A superset of `Action`, and deliberately not equal to it. `Action` is the
+ * closed set of things the *permission table* gates; the audit trail has to
+ * describe what a request actually did, and those are not the same question.
+ * `PUT /posts` succeeds for an `author` through the ownership predicate
+ * `canEditPost`, never through `posts:update:any` — an action `GRANTS`
+ * refuses every author outright. Recording it as `posts:update:any` put an
+ * action against a principal that is denied it, so an admin reading the trail
+ * would reasonably conclude the permission matrix had been bypassed. A log
+ * that misreports what happened is worse than one that omits it.
+ *
+ * `posts:update:own` is therefore an audit vocabulary term and NOT an
+ * `Action`: adding it to `Action`/`GRANTS` would make it look like a
+ * grantable permission and would need a row in every role's grant list, when
+ * ownership is decided by `canEditPost` and nothing else.
+ */
+export type AuditAction = Action | 'posts:update:own';
+
+/**
  * One row of the append-only audit trail (`nbk_audit`). Written by
  * `recordAudit` (`./audit`) from the route handler for every mutation of
  * posts, categories, media, settings and tokens — reads are never logged,
@@ -588,7 +618,7 @@ export interface AuditEntry {
   _id: ObjectId;
   at: Date;
   principal: { kind: 'master' | 'token'; id?: string; name?: string; role?: Role };
-  action: Action;
+  action: AuditAction;
   resource: {
     type: 'post' | 'category' | 'media' | 'settings' | 'token';
     id?: string;

@@ -6,6 +6,8 @@ import {
   isConfigInstalled,
   requireApiPath,
   ConfigNotInstalledError,
+  resolveAuditRetentionDays,
+  DEFAULT_AUDIT_RETENTION_DAYS,
 } from '../../src/lib/config';
 
 const SCAFFOLDED = { basePath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog' };
@@ -201,5 +203,56 @@ describe('a later setConfig() call that changes apiPath', () => {
     expect(warn).not.toHaveBeenCalled();
     expect(getConfig().apiPath).toBe('/api/articles');
     warn.mockRestore();
+  });
+});
+
+/**
+ * Audit retention is deliberately NOT a key in `next-blogpanel.config.ts`.
+ *
+ * `migrate` — the only thing that acts on it — runs as its own process and
+ * cannot read a TypeScript config file, so a key there could only ever be
+ * decorative. It lives in the environment instead, next to every other
+ * setting the CLI needs, and it is validated rather than coerced: a TTL index
+ * deletes rows permanently, so guessing at a value the operator did not write
+ * is the one outcome that must not happen.
+ */
+describe('resolveAuditRetentionDays', () => {
+  const VAR = 'BLOGPANEL_AUDIT_RETENTION_DAYS';
+
+  it('defaults to 90 days when unset', () => {
+    expect(resolveAuditRetentionDays({})).toEqual({ days: 90, source: 'default' });
+    expect(DEFAULT_AUDIT_RETENTION_DAYS).toBe(90);
+  });
+
+  it('treats a blank assignment as unset', () => {
+    expect(resolveAuditRetentionDays({ [VAR]: '' }).source).toBe('default');
+    expect(resolveAuditRetentionDays({ [VAR]: '   ' }).source).toBe('default');
+  });
+
+  it('reads a whole number of days from the environment', () => {
+    expect(resolveAuditRetentionDays({ [VAR]: '365' })).toEqual({ days: 365, source: 'env' });
+    expect(resolveAuditRetentionDays({ [VAR]: ' 30 ' })).toEqual({ days: 30, source: 'env' });
+  });
+
+  it('accepts 0 as "keep everything forever"', () => {
+    expect(resolveAuditRetentionDays({ [VAR]: '0' })).toEqual({ days: 0, source: 'env' });
+  });
+
+  it('throws on anything it cannot read as a whole number, naming the variable and the value', () => {
+    for (const bad of ['ninety', '90d', '1.5', '-1', '1e3', '٩٠']) {
+      expect(() => resolveAuditRetentionDays({ [VAR]: bad })).toThrow(VAR);
+      expect(() => resolveAuditRetentionDays({ [VAR]: bad })).toThrow(bad);
+    }
+  });
+
+  it('reads process.env when given no environment', () => {
+    const original = process.env[VAR];
+    process.env[VAR] = '7';
+    try {
+      expect(resolveAuditRetentionDays()).toEqual({ days: 7, source: 'env' });
+    } finally {
+      if (original === undefined) delete process.env[VAR];
+      else process.env[VAR] = original;
+    }
   });
 });

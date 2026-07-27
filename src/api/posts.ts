@@ -9,7 +9,7 @@ import {
   listCategories,
 } from '../lib/db';
 import { unmatchedCategoryWarning, invalidCategoryValuesWarning } from '../lib/categories';
-import { CreatePostSchema, UpdatePostSchema, type PostStatus } from '../lib/types';
+import { CreatePostSchema, UpdatePostSchema, type PostStatus, type AuditAction } from '../lib/types';
 import { canEditPost } from '../lib/permissions';
 import { recordAudit, toAuditPrincipal } from '../lib/audit';
 import {
@@ -156,13 +156,22 @@ export async function PUT(request: Request) {
     // refused here. `canEditPost` is a separate predicate from `can`
     // deliberately: this line answers "may this principal ever update any
     // post"; the one below answers "may they edit THIS one".
+    //
+    // Which of the two branches let the request through is exactly what the
+    // audit entry has to say. Recording every update as `posts:update:any`
+    // logged an `author` performing an action GRANTS explicitly denies them,
+    // and an admin reading that trail would reasonably conclude the
+    // permission matrix had been bypassed. `posts:update:own` is an audit
+    // vocabulary term, not an `Action` — see AuditAction in lib/types.ts.
     const denied = requirePermission(auth, 'posts:update:any');
+    let auditedAction: AuditAction = 'posts:update:any';
     if (denied) {
       const existing = await getPostById(id);
       if (!existing) return jsonError('NOT_FOUND', 'Post not found', 404);
       if (!canEditPost(auth.principal, existing)) {
         return jsonError('FORBIDDEN', 'You may only edit posts you created', 403);
       }
+      auditedAction = 'posts:update:own';
     }
 
     const body = await request.json();
@@ -180,7 +189,7 @@ export async function PUT(request: Request) {
 
     await recordAudit({
       principal: toAuditPrincipal(auth.principal),
-      action: 'posts:update:any',
+      action: auditedAction,
       resource: { type: 'post', id: String(post._id), label: post.title },
       summary: `Updated post "${post.title}"`,
     });

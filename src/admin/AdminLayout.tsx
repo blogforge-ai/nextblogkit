@@ -34,8 +34,16 @@ interface AdminLayoutProps {
  * permission gate at all (only its PUT is admin-only), so a non-admin who
  * clicks Settings can view the page and simply can't save — a softer
  * degradation than Audit Log's all-or-nothing 403 on the read itself.
+ *
+ * Exported so tests can assert the invariant this list quietly depends on:
+ * every item here must have a matching page in the `init` scaffold
+ * (src/cli/templates.ts). The Audit Log item shipped without one for existing
+ * installs — the page and its API route are new scaffolded files, so an
+ * install that upgraded without re-scaffolding got a nav link to a 404. The
+ * upgrade steps are in docs/api.md ("Upgrading to 1.2.0"), and
+ * tests/docs/upgrading.test.ts fails if a future nav item repeats it.
  */
-function buildNavItems(adminPath: string) {
+export function buildNavItems(adminPath: string) {
   return [
     { label: 'Dashboard', href: adminPath, icon: '📊' },
     { label: 'Posts', href: `${adminPath}/posts`, icon: '📝' },

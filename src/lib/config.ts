@@ -65,6 +65,70 @@ export function resetEnvCache(): void {
   cachedEnv = null;
 }
 
+/**
+ * The environment variable that sizes the audit trail's TTL index.
+ *
+ * Retention is environment configuration, not application configuration, and
+ * that distinction is the whole fix. `next-blogpanel migrate` is the only
+ * thing that acts on this value, it runs as its own process, and it cannot
+ * read `next-blogpanel.config.ts`: doing that needs a TypeScript transpiler
+ * the published package does not ship, and would mean executing a user's
+ * config — hooks, imports of app modules, anything — inside the CLI. So the
+ * value lives where every other setting the CLI needs already lives, is
+ * loaded from `.env.local`/`.env` by the same code that loads
+ * `BLOGPANEL_MONGODB_URI`, and survives into the CI and container
+ * environments where `migrate` actually runs.
+ */
+export const AUDIT_RETENTION_ENV_VAR = 'BLOGPANEL_AUDIT_RETENTION_DAYS';
+
+/** Retention applied when {@link AUDIT_RETENTION_ENV_VAR} is not set. */
+export const DEFAULT_AUDIT_RETENTION_DAYS = 90;
+
+export interface AuditRetention {
+  /** Days to keep audit entries. `0` means never expire them. */
+  days: number;
+  /** Where the number came from, so `migrate` can report it rather than assert it. */
+  source: 'env' | 'default';
+}
+
+/**
+ * Resolves how long audit entries are kept.
+ *
+ * A malformed value throws instead of falling back. The fallback is the
+ * dangerous branch here: this number becomes a MongoDB TTL index, and a TTL
+ * index deletes rows permanently and silently. An operator who typed
+ * `BLOGPANEL_AUDIT_RETENTION_DAYS=ninety` and got a 90-day window would have
+ * no way to tell that apart from one they had asked for, and no way to get
+ * the deleted entries back. Refusing to run is recoverable; guessing is not.
+ */
+export function resolveAuditRetentionDays(
+  env: NodeJS.ProcessEnv = process.env
+): AuditRetention {
+  const raw = env[AUDIT_RETENTION_ENV_VAR];
+
+  // A bare `BLOGPANEL_AUDIT_RETENTION_DAYS=` line reads as "not configured" in
+  // every .env file there is, and is treated that way here rather than as 0 —
+  // turning expiry off because of a blank line would be the same silent
+  // decision about someone's data, pointed the other way.
+  if (raw === undefined || raw.trim() === '') {
+    return { days: DEFAULT_AUDIT_RETENTION_DAYS, source: 'default' };
+  }
+
+  const value = raw.trim();
+  // Deliberately stricter than parseInt: '90d' and '1.5' would both parse to
+  // a number that is not what was written.
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
+    throw new Error(
+      `Next BlogPanel: ${AUDIT_RETENTION_ENV_VAR} must be a whole number of days, but it is set to "${raw}".\n` +
+        `  Use a positive number of days (for example 365), or 0 to keep audit entries forever.\n` +
+        `  Refusing to fall back to the ${DEFAULT_AUDIT_RETENTION_DAYS}-day default: that value becomes a MongoDB TTL index, which deletes audit entries permanently, and applying a retention window nobody asked for is not a recoverable mistake.\n` +
+        `  Fix the value in .env.local (or your deployment environment) and run \`next-blogpanel migrate\` again.`
+    );
+  }
+
+  return { days: Number(value), source: 'env' };
+}
+
 export function isR2Configured(): boolean {
   const env = getEnvConfig();
   return !!(
@@ -145,9 +209,6 @@ const defaultConfig: BlogPanelConfig = {
     },
   },
   hooks: {},
-  audit: {
-    retentionDays: 90,
-  },
 };
 
 /**
@@ -170,7 +231,6 @@ function mergeConfig(base: BlogPanelConfig, userConfig?: BlogPanelUserConfig): B
       variables: { ...base.theme.variables, ...userConfig?.theme?.variables },
     },
     hooks: { ...base.hooks, ...userConfig?.hooks },
-    audit: { ...base.audit, ...userConfig?.audit },
   };
 }
 

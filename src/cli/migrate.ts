@@ -1,6 +1,61 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { getDb, ensureIndexes } from '../lib/db';
 import { resolveCategorySlugs, type CategoryRef } from '../lib/categories';
-import { getConfig } from '../lib/config';
+import { AUDIT_RETENTION_ENV_VAR, resolveAuditRetentionDays } from '../lib/config';
+
+/**
+ * Config filenames `init` may have written, newest-first by preference.
+ * Scanned as *text*, never executed — see `warnIfConfigFileSetsRetention`.
+ */
+const CONFIG_FILENAMES = [
+  'next-blogpanel.config.ts',
+  'next-blogpanel.config.mts',
+  'next-blogpanel.config.js',
+  'next-blogpanel.config.mjs',
+];
+
+/**
+ * Catches the exact trap that made this a data-loss bug rather than a
+ * cosmetic one.
+ *
+ * Through 1.2.0's development, retention lived at `audit.retentionDays` in
+ * `next-blogpanel.config.ts`, and the documented procedure — edit that key,
+ * run `migrate` — provably did nothing: this process never loads that file.
+ * An operator who set `0` to keep the audit trail forever got a 90-day TTL
+ * index and a silently emptied log ninety days later, with nothing anywhere
+ * to tell them.
+ *
+ * Retention now comes from the environment, but stale docs, older blog posts
+ * and copied config files will keep producing that file for a long time. So:
+ * if the config file mentions `retentionDays` and the environment does not
+ * set it, say so, once, loudly. This reads the file as plain text and never
+ * evaluates it — a config file can import app modules, register hooks or
+ * touch Next.js internals, none of which belongs in the CLI's process.
+ */
+function warnIfConfigFileSetsRetention(cwd: string): void {
+  for (const filename of CONFIG_FILENAMES) {
+    const path = resolve(cwd, filename);
+    if (!existsSync(path)) continue;
+
+    let source: string;
+    try {
+      source = readFileSync(path, 'utf-8');
+    } catch {
+      return; // Unreadable is not this function's problem to report.
+    }
+    if (!/\bretentionDays\b/.test(source)) return;
+
+    console.log(`  ⚠ ${filename} mentions \`retentionDays\`, and this command cannot read it.`);
+    console.log(`    \`migrate\` runs as its own process and never loads your TypeScript config`);
+    console.log(`    file, so whatever that key says had no effect on the retention applied below.`);
+    console.log(`    Set ${AUDIT_RETENTION_ENV_VAR} in .env.local (or your deployment`);
+    console.log(`    environment) and run this command again. Remove the key from the config file`);
+    console.log(`    once you have — it is not a supported option.`);
+    console.log(`    See docs/configuration.md — "Audit retention".`);
+    return;
+  }
+}
 
 /**
  * 1.0.x → 1.1.0: `post.categories` values that are category *names* become
@@ -148,6 +203,12 @@ export async function migrate(): Promise<void> {
   console.log('  Next BlogPanel — Database Migration');
   console.log('');
 
+  // Resolved first, before a single document or index is touched. A value
+  // this cannot parse throws here, so a typo'd retention aborts the run
+  // cleanly instead of half-applying it — every index the run would have
+  // touched is left exactly as it was.
+  const retention = resolveAuditRetentionDays();
+
   const db = await getDb();
   const media = db.collection('nbk_media');
 
@@ -184,15 +245,21 @@ export async function migrate(): Promise<void> {
   }
 
   // 1.1.x → 1.2.0: the audit trail's retention window, as a TTL index on
-  // `at`. `getConfig()` never throws — it falls back to its own baked-in
-  // defaults when nothing has installed a configuration in this process
-  // (the generated setup module only reaches the server once it is
-  // imported) — but the `?? 90` here is the actual guarantee: an audit log
-  // that silently stopped being written because of a config gap would be
-  // worse than one running with the wrong retention window. `0` disables
-  // expiry entirely for anyone who wants to keep every entry.
-  const retentionDays = getConfig().audit?.retentionDays ?? 90;
+  // `at`. Read from BLOGPANEL_AUDIT_RETENTION_DAYS — the environment, not
+  // `next-blogpanel.config.ts`, because this process cannot read that file
+  // (see resolveAuditRetentionDays in lib/config.ts). `0` disables expiry
+  // entirely for anyone who wants to keep every entry. Resolved at the top of
+  // this function; only applied here.
+  const retentionDays = retention.days;
+  const retentionSource =
+    retention.source === 'env'
+      ? AUDIT_RETENTION_ENV_VAR
+      : `the built-in default — set ${AUDIT_RETENTION_ENV_VAR} to change it`;
   const desiredExpireAfterSeconds = retentionDays > 0 ? retentionDays * 86400 : undefined;
+
+  if (retention.source === 'default') {
+    warnIfConfigFileSetsRetention(process.cwd());
+  }
 
   const auditCol = db.collection('nbk_audit');
   const existingAuditIndexes = await auditCol.indexes().catch(() => []);
@@ -212,13 +279,22 @@ export async function migrate(): Promise<void> {
     await auditCol.dropIndex(existingTTLIndex.name ?? 'at_1').catch(() => {});
   }
 
+  // The applied value is always printed, and always names where it came from.
+  // An operator has no other way to tell "90 because I asked for 90" apart
+  // from "90 because nothing I did was read" — which is precisely how the
+  // original bug stayed invisible.
   if (desiredExpireAfterSeconds !== undefined) {
     if (!existingTTLIndex || existingTTLIndex.expireAfterSeconds !== desiredExpireAfterSeconds) {
       await auditCol.createIndex({ at: 1 }, { expireAfterSeconds: desiredExpireAfterSeconds });
     }
-    console.log(`  ✓ Audit TTL index ensured (retention: ${retentionDays} day(s))`);
-  } else if (existingTTLIndex) {
-    console.log('  ✓ Audit TTL index removed (retention disabled)');
+    console.log(
+      `  ✓ Audit TTL index ensured (retention: ${retentionDays} day(s), from ${retentionSource})`
+    );
+  } else {
+    console.log(
+      `  ✓ Audit retention disabled (${AUDIT_RETENTION_ENV_VAR}=0) — entries are kept forever` +
+        (existingTTLIndex ? '; the existing TTL index was dropped' : '')
+    );
   }
 
   await ensureIndexes();

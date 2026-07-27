@@ -325,6 +325,8 @@ All three require `tokens:write`, which only `admin` (and the master key) hold �
 
 Query parameters: `page` (1), `limit` (20), `principalId` (filter to one actor), `resourceType` (`post` \| `category` \| `media` \| `settings` \| `token`).
 
+`page` is clamped to a minimum of 1 and `limit` to the range 1–100. Values outside those ranges are silently clamped rather than rejected: `page=-1` would otherwise reach MongoDB as a negative skip and come back as a `500`, and `limit=0` means *unbounded* to MongoDB, so a single request would return the whole collection with `meta.totalPages` set to `Infinity`.
+
 Every mutation of a post, category, media item, setting or token writes one entry to the `nbk_audit` collection — creates, updates and deletes, across every route above. Reads never write an entry, including reads of the audit log itself: `GET /audit` cannot make itself grow.
 
 An entry looks like:
@@ -342,9 +344,18 @@ An entry looks like:
 
 `principal` is `{ "kind": "master" }` when the master key acted — it carries no `id`, `name` or `role`, because the master key has none. `resource.label` is the resource's name *at the time of the action*, stored redundantly rather than looked up later, so an entry naming a deleted post still says what was deleted.
 
+**`action` is not the same vocabulary as the permission table.** It records what the request actually did, and one value has no counterpart in [Roles and permissions](#roles-and-permissions):
+
+| `action` | Written when |
+|---|---|
+| `posts:update:own` | An `author` updated a post they own. This is not a grantable permission and does not appear in the roles table — an author reaches `PUT /posts` through the ownership check (`canEditPost`), never through `posts:update:any`, which `author` is explicitly denied. |
+| everything else | Identical to the permission the request was gated on: `posts:create`, `posts:update:any`, `posts:delete`, `categories:write`, `media:upload`, `media:delete`, `settings:write`, `tokens:write`. |
+
+Recording an author's edit as `posts:update:any` would put an action against a principal the permission matrix refuses it, and an admin reading the trail would reasonably conclude the matrix had been bypassed. If you filter or alert on `action`, treat it as a superset of the permission names (`AuditAction` in the type exports), not as `Action`.
+
 **Writing an audit entry is best-effort.** If the write itself fails — the database is briefly unreachable, for instance — the mutation it is logging still succeeds; the failure is logged to the server console, not surfaced to the caller. A successful `POST /posts` is never turned into a `500` because the audit trail couldn't be updated.
 
-**Entries expire.** How long they are kept is `audit.retentionDays` in `next-blogpanel.config.ts` (default 90 days; `0` keeps everything forever) — see [configuration.md](configuration.md#audit) for how the TTL index is created and its one caveat around changing the value later.
+**Entries expire.** How long they are kept is the `BLOGPANEL_AUDIT_RETENTION_DAYS` environment variable (default 90 days; `0` keeps everything forever), applied as a MongoDB TTL index by `next-blogpanel migrate`. It is an environment variable and *not* a key in `next-blogpanel.config.ts`, because `migrate` runs as its own process and cannot read that file — see [configuration.md](configuration.md#audit-retention).
 
 ## Sitemap and RSS
 
@@ -428,9 +439,43 @@ import 'next-blogpanel/styles/globals.css';
 
 ## Upgrading to 1.2.0
 
-1.2.0 adds roles, post ownership and the audit trail. Nothing about it requires code changes in your app, but two things need action, and one thing needs a decision.
+1.2.0 adds roles, post ownership and the audit trail. **It adds two files your app does not have**, and beyond that needs a migration run, a decision, and one deliberate choice about roles.
 
-**Run the migration:**
+### Add the two new audit files
+
+This step is not optional and nothing does it for you. The admin sidebar in 1.2.0 renders an **Audit Log** nav item unconditionally, but the page it links to and the API route behind it are `init` scaffolding — files that live in *your* app, not in the package. An install that upgrades without adding them gets a nav item that leads straight to a Next.js **404**.
+
+Create both files. They are one line of real content each, and the leading `import` is the generated setup module every other scaffolded file already imports (adjust the `../` depth if your paths differ from the defaults, and add `../` for a `src/app/` layout):
+
+`app/admin/blog/audit/page.tsx`
+
+```tsx
+import '../../../next-blogpanel.setup';
+import { AuditLog } from 'next-blogpanel/admin';
+
+export default function AdminAudit() {
+  return <AuditLog />;
+}
+```
+
+`app/api/blog/audit/route.ts`
+
+```typescript
+import '../../../next-blogpanel.setup';
+export { GET } from 'next-blogpanel/api/audit';
+```
+
+Alternatively, re-run the scaffolder — it skips every file that already exists and writes only what is missing:
+
+```bash
+npx next-blogpanel init --blog-path /blog --admin-path /admin/blog --api-path /api/blog
+```
+
+**Pass the same paths you originally used.** `init` defaults to `/blog`, `/admin/blog` and `/api/blog`; running it bare against an install scaffolded to different paths creates a second, orphaned tree instead of filling in the gaps.
+
+If you would rather not have the page at all — for instance because everyone who signs into your panel is an `editor` — the nav item cannot currently be hidden (`AdminLayout` has no way to learn the signed-in principal's role; see [components.md](components.md#adminlayout)). Adding the two files is the supported path.
+
+### Run the migration
 
 ```bash
 npx next-blogpanel migrate
@@ -439,14 +484,20 @@ npx next-blogpanel migrate
 This does three things relevant to this release:
 
 - **Backfills every existing API token to the `admin` role.** Tokens created before 1.2.0 carry no role at all; `requireAuth` also independently falls back to `admin` for a roleless token even if you skip this step, so nothing breaks if you upgrade without migrating first — `migrate` just makes the backfill permanent in the database instead of happening implicitly on every request. **Backfilling to anything less than `admin` was not an option**: your existing tokens, including whatever runs your content pipeline, had unrestricted access before 1.2.0, and a lesser default would have silently cut off every integration on upgrade.
-- **Creates the TTL index for the audit trail**, sized from `audit.retentionDays` (default 90 days). See [configuration.md](configuration.md#audit) for what happens if you change that value on a later run.
+- **Creates the TTL index for the audit trail**, sized from `BLOGPANEL_AUDIT_RETENTION_DAYS` (default 90 days, `0` to keep entries forever). Set it in `.env.local` or your deployment environment *before* running `migrate` if 90 days is not what you want — it is an environment variable, not a config-file key, because `migrate` is a separate process that cannot read `next-blogpanel.config.ts`. Every run prints the value it applied and where it came from. See [configuration.md](configuration.md#audit-retention).
 - Everything `migrate` already did in earlier versions (category slug normalisation, media schema fixes) — unchanged.
 
-**Assign narrower roles deliberately.** Every token is `admin` immediately after migrating — the same access it had in 1.1.x, just now explicit. That is correct as a starting point, but it is not the end state for a token that should not have had `settings:write` or `tokens:write` in the first place. Revoke (`DELETE /tokens?id=`) and reissue (`POST /tokens` with an explicit `role`, or use the Role selector on the admin Settings page — see [components.md](components.md#settingspage)) any token that should be `editor` or `author` instead. There is no `PATCH /tokens` to change a role in place; reissuing is the only way to change one.
+### Assign narrower roles deliberately
 
-**Legacy posts need an owner before an `author` can edit them.** Every post that existed before 1.2.0 has no `ownerId`, and there is no automatic way to give it one — `updatePost` never sets `ownerId`, even when an `editor` or `admin` saves the post. Left alone, these posts are `editor`/`admin`-only forever. If you are assigning the `author` role to anyone, decide up front: either that person's older posts stay off-limits to them (usually fine — an author picks up authorship going forward, not retroactively), or you set `ownerId` on specific documents directly in MongoDB, to that person's token `_id` as a string, before they need to touch them.
+Every token is `admin` immediately after migrating — the same access it had in 1.1.x, just now explicit. That is correct as a starting point, but it is not the end state for a token that should not have had `settings:write` or `tokens:write` in the first place. Revoke (`DELETE /tokens?id=`) and reissue (`POST /tokens` with an explicit `role`, or use the Role selector on the admin Settings page — see [components.md](components.md#settingspage)) any token that should be `editor` or `author` instead. There is no `PATCH /tokens` to change a role in place; reissuing is the only way to change one.
 
-**One more behaviour change worth knowing about:** in 1.1.x, only the master key (`BLOGPANEL_API_KEY`) could create, list or delete API tokens. In 1.2.0, any token with the `admin` role can too — see [Tokens](#tokens). If you don't want a given token to be able to mint or revoke other tokens, give it `editor` or `author` instead of `admin`.
+### Legacy posts need an owner before an `author` can edit them
+
+Every post that existed before 1.2.0 has no `ownerId`, and there is no automatic way to give it one — `updatePost` never sets `ownerId`, even when an `editor` or `admin` saves the post. Left alone, these posts are `editor`/`admin`-only forever. If you are assigning the `author` role to anyone, decide up front: either that person's older posts stay off-limits to them (usually fine — an author picks up authorship going forward, not retroactively), or you set `ownerId` on specific documents directly in MongoDB, to that person's token `_id` as a string, before they need to touch them.
+
+### One more behaviour change worth knowing about
+
+In 1.1.x, only the master key (`BLOGPANEL_API_KEY`) could create, list or delete API tokens. In 1.2.0, any token with the `admin` role can too — see [Tokens](#tokens). If you don't want a given token to be able to mint or revoke other tokens, give it `editor` or `author` instead of `admin`.
 
 ## Editor slash commands
 

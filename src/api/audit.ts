@@ -9,6 +9,9 @@ import {
 } from './middleware';
 import type { AuditEntry } from '../lib/types';
 
+/** Ceiling on `?limit=`. The admin AuditLog page asks for 20. */
+const MAX_LIMIT = 100;
+
 /**
  * Read-only by design — this is the one route in the panel whose entire
  * purpose is to show the audit trail, so it must never add to it. There is
@@ -26,8 +29,18 @@ export async function GET(request: Request) {
     if (denied) return denied;
 
     const params = getSearchParams(request);
-    const page = parseIntParam(params.page, 1);
-    const limit = parseIntParam(params.limit, 20);
+
+    // Both are clamped before they reach Mongo, and both used to be a real
+    // response nobody asked for. `page=-1` produced a negative `skip`, which
+    // the driver rejects — surfacing to the caller as a 500 from the catch
+    // below. `limit=0` reached Mongo as `.limit(0)`, which means *unbounded*:
+    // one request returned the entire audit log, with `total / 0` putting
+    // `Infinity` in `meta.totalPages` (serialised as `null`). Admin-only, so
+    // neither is a disclosure — they are just wrong answers, and the upper
+    // bound also keeps one query from having to materialise an arbitrarily
+    // large collection.
+    const page = Math.max(1, parseIntParam(params.page, 1));
+    const limit = Math.min(MAX_LIMIT, Math.max(1, parseIntParam(params.limit, 20)));
 
     const { entries, total } = await listAudit({
       page,

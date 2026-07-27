@@ -18,7 +18,7 @@ import {
 import { GET as mediaGET, POST as mediaPOST, DELETE as mediaDELETE } from '../../src/api/media';
 import { GET as settingsGET, PUT as settingsPUT } from '../../src/api/settings';
 import { GET as tokensGET, POST as tokensPOST, DELETE as tokensDELETE } from '../../src/api/tokens';
-import { getCollection } from '../../src/lib/db';
+import { getCollection, createApiToken } from '../../src/lib/db';
 import type { AuditEntry } from '../../src/lib/types';
 
 const API_KEY = 'test-api-key-that-is-at-least-32-characters-long';
@@ -32,6 +32,15 @@ function authedRequest(url: string, init: RequestInit = {}): Request {
   return new Request(url, { ...init, headers });
 }
 
+function tokenRequest(url: string, token: string, init: RequestInit = {}): Request {
+  const headers = new Headers(init.headers);
+  headers.set('authorization', `Bearer ${token}`);
+  if (init.body !== undefined && !(init.body instanceof FormData)) {
+    headers.set('content-type', 'application/json');
+  }
+  return new Request(url, { ...init, headers });
+}
+
 async function auditCount(): Promise<number> {
   const col = await getCollection('nbk_audit');
   return col.countDocuments({});
@@ -39,7 +48,12 @@ async function auditCount(): Promise<number> {
 
 async function latestAudit(): Promise<AuditEntry> {
   const col = await getCollection('nbk_audit');
-  const [entry] = await col.find({}).sort({ at: -1 }).limit(1).toArray();
+  // Tie-broken on `_id` for the same reason `listAudit` is: every case here
+  // writes two entries (a create, then the update or delete under test), and
+  // on a fast machine both land in the same millisecond. `{ at: -1 }` alone
+  // then returns either one, which made these tests fail roughly one run in
+  // six regardless of the code under test.
+  const [entry] = await col.find({}).sort({ at: -1, _id: -1 }).limit(1).toArray();
   return entry as unknown as AuditEntry;
 }
 
@@ -127,6 +141,72 @@ describe('posts — audit recording', () => {
     const after = await auditCount();
 
     expect(after).toBe(before);
+  });
+});
+
+/**
+ * An `author` reaching `PUT /posts` succeeds through the *ownership* branch —
+ * `canEditPost` — never through `posts:update:any`, which `GRANTS` refuses
+ * every author outright. Recording the request as `posts:update:any` was a
+ * misreport of the one thing this log exists to answer: an admin reading the
+ * trail would see an `author` performing an action the permission matrix
+ * denies them, and reasonably conclude the matrix had been bypassed.
+ */
+describe('posts — the ownership fallback is recorded as what actually happened', () => {
+  it('records an author editing their own post as posts:update:own', async () => {
+    const { token, plainToken } = await createApiToken('Owning Author', 'author');
+
+    const created = await postsPOST(
+      tokenRequest('http://localhost/api/blog/posts', plainToken, {
+        method: 'POST',
+        body: JSON.stringify({ title: 'Mine To Edit', content: [] }),
+      })
+    );
+    expect(created.status).toBe(201);
+    const { data } = await created.json();
+    expect(data.ownerId).toBe(String(token._id));
+
+    const res = await postsPUT(
+      tokenRequest(`http://localhost/api/blog/posts?id=${data._id}`, plainToken, {
+        method: 'PUT',
+        body: JSON.stringify({ title: 'Edited By Its Owner' }),
+      })
+    );
+    expect(res.status).toBe(200);
+
+    const entry = await latestAudit();
+    expect(entry.action).toBe('posts:update:own');
+    // The whole point: the action an author is explicitly denied must never
+    // appear against them.
+    expect(entry.action).not.toBe('posts:update:any');
+    expect(entry.principal.role).toBe('author');
+    expect(entry.principal.id).toBe(String(token._id));
+    expect(entry.resource.label).toBe('Edited By Its Owner');
+  });
+
+  it('still records posts:update:any when an editor updates a post they do not own', async () => {
+    const { plainToken: authorToken } = await createApiToken('Some Author', 'author');
+    const { plainToken: editorToken } = await createApiToken('An Editor', 'editor');
+
+    const created = await postsPOST(
+      tokenRequest('http://localhost/api/blog/posts', authorToken, {
+        method: 'POST',
+        body: JSON.stringify({ title: 'Not The Editors', content: [] }),
+      })
+    );
+    const { data } = await created.json();
+
+    const res = await postsPUT(
+      tokenRequest(`http://localhost/api/blog/posts?id=${data._id}`, editorToken, {
+        method: 'PUT',
+        body: JSON.stringify({ title: 'Edited By An Editor' }),
+      })
+    );
+    expect(res.status).toBe(200);
+
+    const entry = await latestAudit();
+    expect(entry.action).toBe('posts:update:any');
+    expect(entry.principal.role).toBe('editor');
   });
 });
 

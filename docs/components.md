@@ -273,6 +273,10 @@ import { AuditLog } from 'next-blogpanel/admin';
 
 Renders `nbk_audit` as a filterable, paginated table: time, principal (`"Master key"` or `"<name> (<role>)"`), action, resource (linked back to the post/category/media/settings/token it names, where a link makes sense), and the summary string. Filters by `principalId` and `resourceType`, 20 entries per page. Reads `GET ${apiPath}/audit`, which requires `audit:read` — `admin` and the master key only.
 
+The `action` column is a superset of the permission names: an `author` editing a post they own shows as `posts:update:own`, which is not a grantable permission and does not appear in the roles table — see [api.md](api.md#audit).
+
+**On an upgrade you have to add the page and its route yourself.** `app/admin/blog/audit/page.tsx` and `app/api/blog/audit/route.ts` are new files in the `init` scaffold; a project that upgraded from 1.1.x has neither, and `AdminLayout` links to the page regardless — so the nav item leads to a 404 until you add them. Both files and the exact steps are in [api.md — Upgrading to 1.2.0](api.md#upgrading-to-120).
+
 **Known limitation: the nav item is shown to every role, not just `admin`.** `AdminLayout`'s sidebar lists "Audit Log" unconditionally alongside every other page. An `editor` or `author` who clicks it reaches the page and gets a `403` from the API rather than never seeing the link at all. This is because the admin panel currently has no way to learn the signed-in principal's role: it authenticates with a bearer key kept in `sessionStorage`, validated on each load with a bare `GET /settings` whose response is only checked for `res.ok`, and no route today reports the calling principal's role back to the client. Closing this properly means adding a "who am I" response somewhere the panel can read on login — not done as part of this release. It is a real, if minor, rough edge: don't be surprised if a non-admin token sees the link and hits a permission wall.
 
 ## Editor

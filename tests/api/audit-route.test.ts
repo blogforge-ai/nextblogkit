@@ -169,6 +169,81 @@ describe('GET /api/blog/audit — response shape', () => {
   });
 });
 
+/**
+ * Pagination is clamped before it reaches Mongo.
+ *
+ * `page=-1` used to compute a negative `skip`, which the driver rejects — the
+ * handler's catch turned that into a 500. `limit=0` used to reach Mongo as
+ * `.limit(0)`, which means *unbounded*: one request dumped the entire audit
+ * log, and `total / 0` put `Infinity` in `meta.totalPages` (serialised as
+ * `null`). Admin-only either way, so not a disclosure — but neither is a
+ * response anyone asked for.
+ */
+describe('GET /api/blog/audit — pagination is clamped', () => {
+  beforeEach(async () => {
+    for (let i = 0; i < 3; i++) {
+      await seedEntry({
+        at: new Date(2026, 0, i + 1),
+        principal: { kind: 'master' },
+        action: 'posts:create',
+        resource: { type: 'post', id: `clamp-${i}`, label: `Clamp ${i}` },
+        summary: `Created post "Clamp ${i}"`,
+      });
+    }
+  });
+
+  it('does not 500 on a negative page — it serves the first page', async () => {
+    const res = await GET(authedRequest('http://x/api/blog/audit?page=-1', API_KEY));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.meta.page).toBe(1);
+    expect(body.data.length).toBe(3);
+  });
+
+  it('does not 500 on page=0', async () => {
+    const res = await GET(authedRequest('http://x/api/blog/audit?page=0', API_KEY));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.meta.page).toBe(1);
+  });
+
+  it('never serves an unbounded page for limit=0', async () => {
+    const res = await GET(authedRequest('http://x/api/blog/audit?limit=0', API_KEY));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.meta.limit).toBe(1);
+    expect(body.data.length).toBe(1);
+    // Infinity JSON-serialises to null, so this pins the real bug, not just
+    // the arithmetic.
+    expect(Number.isFinite(body.meta.totalPages)).toBe(true);
+    expect(body.meta.totalPages).toBe(3);
+  });
+
+  it('clamps a negative limit to 1 rather than passing it to Mongo', async () => {
+    const res = await GET(authedRequest('http://x/api/blog/audit?limit=-20', API_KEY));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.meta.limit).toBe(1);
+    expect(body.data.length).toBe(1);
+  });
+
+  it('caps an oversized limit at 100', async () => {
+    const res = await GET(authedRequest('http://x/api/blog/audit?limit=100000', API_KEY));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.meta.limit).toBe(100);
+  });
+
+  it('leaves a sane page/limit exactly as given', async () => {
+    const res = await GET(authedRequest('http://x/api/blog/audit?page=2&limit=2', API_KEY));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.meta.page).toBe(2);
+    expect(body.meta.limit).toBe(2);
+    expect(body.data.length).toBe(1);
+  });
+});
+
 describe('GET /api/blog/audit — reads do not write', () => {
   it('never records an entry for reading the log itself', async () => {
     const before = await auditCount();

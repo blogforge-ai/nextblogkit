@@ -26,6 +26,7 @@ Every variable is prefixed `BLOGPANEL_`. They are read on the server only — no
 | `BLOGPANEL_R2_SECRET_KEY` | — | R2 secret access key. |
 | `BLOGPANEL_R2_BUCKET` | — | Bucket name. |
 | `BLOGPANEL_R2_PUBLIC_URL` | — | Public base URL of the bucket, e.g. `https://media.example.com`. |
+| `BLOGPANEL_AUDIT_RETENTION_DAYS` | `90` | Days the audit trail keeps entries. `0` keeps them forever. Applied by `next-blogpanel migrate` as a TTL index — see [Audit retention](#audit-retention). |
 
 The five `BLOGPANEL_R2_*` variables are all-or-nothing. When every one of them holds a non-empty value, R2 becomes the storage backend automatically; otherwise MongoDB GridFS is used. There is no partial mode. Because the check only tests for non-emptiness, leaving the placeholder values from the generated `.env.local.example` in place is enough to select R2 — see [storage.md](storage.md).
 
@@ -48,7 +49,9 @@ export default defineConfig({
 });
 ```
 
-Anything you omit falls back to the default below, including individual keys inside `editor`, `seo`, `auth`, `features`, `theme`, `hooks` and `audit` — you can set `editor.maxImageSize`, or `audit.retentionDays`, on its own without restating every other key in that group. `defineConfig` is a typing helper — it returns its argument unchanged, so the file is just an object with `BlogPanelUserConfig` inference attached.
+Anything you omit falls back to the default below, including individual keys inside `editor`, `seo`, `auth`, `features`, `theme` and `hooks` — you can set `editor.maxImageSize` on its own without restating every other key in that group. `defineConfig` is a typing helper — it returns its argument unchanged, so the file is just an object with `BlogPanelUserConfig` inference attached.
+
+This file configures the **server runtime** only. Anything the `next-blogpanel` CLI acts on lives in the environment instead, because the CLI is a separate process that never loads this file — [audit retention](#audit-retention) is the one setting where that distinction is easy to get wrong.
 
 ### Getting the config to the server
 
@@ -156,28 +159,48 @@ All default to `true`: `search`, `relatedPosts`, `readingProgress`, `tableOfCont
 
 Optional async callbacks: `beforePublish(post)`, `afterPublish(post)`, `beforeDelete(post)`, `onMediaUpload(media)`.
 
-### `audit`
+## Audit retention
 
-| Key | Default | Notes |
+Every mutation of a post, category, media item, setting or token is recorded to `nbk_audit`; see [api.md](api.md#audit) for what gets written and when. How long those entries are kept is set by one environment variable:
+
+| Variable | Default | Notes |
 |---|---|---|
-| `retentionDays` | `90` | How long entries in the `nbk_audit` collection are kept. `0` disables expiry — entries are kept forever. |
+| `BLOGPANEL_AUDIT_RETENTION_DAYS` | `90` | Days to keep audit entries. `0` keeps them forever. |
 
-Every mutation of a post, category, media item, setting or token is recorded to `nbk_audit`; see [api.md](api.md#audit) for what gets written and when. Retention is enforced by a MongoDB TTL index on the entry's timestamp, sized from `retentionDays * 86400` seconds, and it is created by `next-blogpanel migrate`:
+**It is an environment variable, not a key in `next-blogpanel.config.ts`.** That is not a stylistic choice. `next-blogpanel migrate` is the only thing that acts on this value, it runs as its own process, and it cannot read your TypeScript config file — doing so would need a transpiler the package does not ship and would mean executing your config, hooks and all, inside the CLI. Put it in `.env.local` (which the CLI reads, with the same precedence Next.js uses) or in your deployment environment:
+
+```bash
+# .env.local
+BLOGPANEL_AUDIT_RETENTION_DAYS=365
+```
+
+Retention is enforced by a MongoDB TTL index on the entry's timestamp, sized at `days * 86400` seconds, and `migrate` is what creates it:
 
 ```bash
 npx next-blogpanel migrate
 ```
 
-`0` means "never expire" — `migrate` simply does not create the TTL index in that case, rather than creating one with an effectively-infinite value.
+Every run prints the value it applied *and where it came from*, so "90 days because that is what I asked for" is never confusable with "90 days because nothing I set was read":
 
-**Changing `retentionDays` after the index already exists is handled for you — just run `migrate` again.** The TTL index is named `at_1` (MongoDB's default name for an ascending index on `at`). MongoDB refuses to redefine `expireAfterSeconds` on an existing index of the same key pattern via a plain `createIndex` call — a hard conflict ("An equivalent index already exists with the same name but different options"), not a silent no-op or an in-place update — so `migrate` checks the existing index's `expireAfterSeconds` against the value your current config calls for before it tries to create anything. If they differ, it drops the stale index and creates the new one (or, if you've set `retentionDays: 0`, simply drops it and leaves expiry off) in the same run. Nothing to do by hand:
+```
+  ✓ Audit TTL index ensured (retention: 365 day(s), from BLOGPANEL_AUDIT_RETENTION_DAYS)
+  ✓ Audit TTL index ensured (retention: 90 day(s), from the built-in default — set BLOGPANEL_AUDIT_RETENTION_DAYS to change it)
+```
+
+`0` means "never expire": `migrate` does not create the TTL index at all in that case, and drops one it previously created, rather than creating an index with an effectively-infinite value.
+
+A value that is not a whole number — `ninety`, `90d`, `-1`, `1.5` — makes `migrate` **stop with an error and change nothing**. It deliberately does not fall back to 90: this number becomes a TTL index, a TTL index deletes rows permanently, and a retention window nobody asked for is not a recoverable mistake.
+
+**Changing the value later is handled for you — just run `migrate` again.** The TTL index is named `at_1` (MongoDB's default name for an ascending index on `at`). MongoDB refuses to redefine `expireAfterSeconds` on an existing index of the same key pattern via a plain `createIndex` call — a hard conflict ("An equivalent index already exists with the same name but different options"), not a silent no-op or an in-place update — so `migrate` compares the existing index's `expireAfterSeconds` against what your environment now calls for before it tries to create anything. If they differ, it drops the stale index and creates the new one (or, at `0`, simply drops it and leaves expiry off) in the same run. Nothing to do by hand:
 
 ```bash
-# change audit.retentionDays in next-blogpanel.config.ts, then:
+# change BLOGPANEL_AUDIT_RETENTION_DAYS, then:
 npx next-blogpanel migrate
 ```
 
 A run where nothing changed is still a true no-op — `migrate` only touches the index when the configured value and the index's current value disagree.
+
+> **If you have `audit: { retentionDays: … }` in `next-blogpanel.config.ts`, remove it.** It was never read by anything: earlier 1.2.0 development builds documented that key, and `migrate` silently applied the 90-day default regardless of what it said. `migrate` now warns when it finds a config file mentioning `retentionDays` while `BLOGPANEL_AUDIT_RETENTION_DAYS` is unset, but the key itself no longer exists in `BlogPanelUserConfig` and setting it does nothing.
 
 ## CLI
 
@@ -189,6 +212,8 @@ npx next-blogpanel health    # check MongoDB, R2 and environment variables
 ```
 
 The CLI reads `.env.local` and then `.env` from the current directory, with the same precedence Next.js uses, and never overrides a variable already present in the process environment.
+
+It does **not** read `next-blogpanel.config.ts`. Each command is its own Node process, and loading that file would need a TypeScript transpiler the package does not ship plus the willingness to execute your config — imports of app modules, `hooks`, and all — inside the CLI. Everything the CLI needs therefore comes from flags and `BLOGPANEL_*` environment variables: connection details for `migrate`/`seed`/`health`, path flags for `init`, and `BLOGPANEL_AUDIT_RETENTION_DAYS` for the audit TTL index.
 
 ### `init` flags
 

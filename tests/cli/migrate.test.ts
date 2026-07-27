@@ -1,9 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { getDb } from '../../src/lib/db';
 import { migrate } from '../../src/cli/migrate';
-import { resetConfig, setConfig } from '../../src/lib/config';
-
-const SCAFFOLDED = { basePath: '/blog', adminPath: '/admin/blog', apiPath: '/api/blog' };
 
 describe('migrate', () => {
   beforeEach(async () => {
@@ -74,22 +71,37 @@ describe('migrate', () => {
   });
 });
 
+/**
+ * Retention comes from `BLOGPANEL_AUDIT_RETENTION_DAYS`, not from
+ * `next-blogpanel.config.ts`.
+ *
+ * These cases used to drive the same behaviour through `setConfig()`, which
+ * is precisely why the shipped binary could ship broken: `migrate` runs in its
+ * own process and nothing there ever installs the user's config, so the
+ * in-process value the tests set was one no real run could ever have. Setting
+ * the environment variable here is the same channel the binary reads. The
+ * binary itself is covered end-to-end in tests/cli/migrate-cli.test.ts.
+ */
 describe('migrate — audit trail TTL index', () => {
+  const VAR = 'BLOGPANEL_AUDIT_RETENTION_DAYS';
+
+  function setRetention(value: string | undefined): void {
+    if (value === undefined) delete process.env[VAR];
+    else process.env[VAR] = value;
+  }
+
   beforeEach(async () => {
     const db = await getDb();
     await db.collection('nbk_audit').dropIndexes().catch(() => {});
+    setRetention(undefined);
   });
 
-  // Every test in this block installs its own config (or deliberately none),
-  // so it must not leak into other files that assume a scaffolded runtime
-  // (tests/setup.ts installs one for everyone else).
   afterEach(() => {
-    resetConfig();
-    setConfig(SCAFFOLDED);
+    setRetention(undefined);
   });
 
-  it('creates a TTL index on `at` sized from the configured retentionDays', async () => {
-    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 45 } });
+  it('creates a TTL index on `at` sized from the configured retention', async () => {
+    setRetention('45');
     await migrate();
 
     const db = await getDb();
@@ -99,11 +111,7 @@ describe('migrate — audit trail TTL index', () => {
     expect(idx!.expireAfterSeconds).toBe(45 * 86400);
   });
 
-  it('falls back to the 90-day default when config was never installed', async () => {
-    // Simulates the gap the brief warns about: the generated setup module
-    // was never imported, so getConfig() has nothing but its own defaults.
-    resetConfig();
-
+  it('falls back to the 90-day default when nothing configures it', async () => {
     await migrate();
 
     const db = await getDb();
@@ -113,8 +121,8 @@ describe('migrate — audit trail TTL index', () => {
     expect(idx!.expireAfterSeconds).toBe(90 * 86400);
   });
 
-  it('does not create a TTL index when retentionDays is 0 (expiry disabled)', async () => {
-    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 0 } });
+  it('does not create a TTL index when retention is 0 (expiry disabled)', async () => {
+    setRetention('0');
     await migrate();
 
     const db = await getDb();
@@ -123,8 +131,8 @@ describe('migrate — audit trail TTL index', () => {
     expect(idx).toBeUndefined();
   });
 
-  it('a second migrate() with the same config is a true no-op', async () => {
-    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 30 } });
+  it('a second migrate() with the same retention is a true no-op', async () => {
+    setRetention('30');
     await migrate();
     const db = await getDb();
     const first = await db.collection('nbk_audit').indexes();
@@ -135,19 +143,18 @@ describe('migrate — audit trail TTL index', () => {
     expect(second).toEqual(first);
   });
 
-  // A changed `retentionDays` between two `migrate()` runs used to collide
-  // with the existing TTL index: MongoDB refuses to redefine
-  // `expireAfterSeconds` on an already-existing index of the same key
-  // pattern (IndexOptionsConflict) rather than updating it in place, so the
-  // second `migrate()` threw — and because the audit-index step runs before
-  // `ensureIndexes()`, that failure skipped every other index too. These
-  // tests fail against that behaviour and pass once `migrate` detects the
-  // mismatch and drops/recreates the index itself.
-  it('changing retentionDays between two migrate() runs updates the index instead of failing', async () => {
-    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 90 } });
+  // A changed retention between two `migrate()` runs used to collide with the
+  // existing TTL index: MongoDB refuses to redefine `expireAfterSeconds` on an
+  // already-existing index of the same key pattern (IndexOptionsConflict)
+  // rather than updating it in place, so the second `migrate()` threw — and
+  // because the audit-index step runs before `ensureIndexes()`, that failure
+  // skipped every other index too. These tests fail against that behaviour and
+  // pass once `migrate` detects the mismatch and drops/recreates the index.
+  it('changing the retention between two migrate() runs updates the index instead of failing', async () => {
+    setRetention('90');
     await migrate();
 
-    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 30 } });
+    setRetention('30');
     await expect(migrate()).resolves.not.toThrow();
 
     const db = await getDb();
@@ -160,11 +167,11 @@ describe('migrate — audit trail TTL index', () => {
     expect(indexes.filter((i) => i.key.at === 1)).toHaveLength(1);
   });
 
-  it('a migrate() that runs after retentionDays changes still creates every other index (ensureIndexes is not skipped)', async () => {
-    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 90 } });
+  it('a migrate() that runs after the retention changes still creates every other index (ensureIndexes is not skipped)', async () => {
+    setRetention('90');
     await migrate();
 
-    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 45 } });
+    setRetention('45');
     await migrate();
 
     const db = await getDb();
@@ -172,16 +179,26 @@ describe('migrate — audit trail TTL index', () => {
     expect(postIndexes.length).toBeGreaterThan(1); // more than just the default _id_ index
   });
 
-  it('disabling retention (retentionDays: 0) after it was previously enabled drops the existing TTL index', async () => {
-    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 90 } });
+  it('disabling retention (0) after it was previously enabled drops the existing TTL index', async () => {
+    setRetention('90');
     await migrate();
 
-    setConfig({ ...SCAFFOLDED, audit: { retentionDays: 0 } });
+    setRetention('0');
     await migrate();
 
     const db = await getDb();
     const indexes = await db.collection('nbk_audit').indexes();
     const idx = indexes.find((i) => i.key.at === 1);
     expect(idx).toBeUndefined();
+  });
+
+  it('refuses a value it cannot parse rather than silently applying the default', async () => {
+    setRetention('ninety');
+
+    await expect(migrate()).rejects.toThrow(/BLOGPANEL_AUDIT_RETENTION_DAYS/);
+
+    const db = await getDb();
+    const indexes = await db.collection('nbk_audit').indexes().catch(() => []);
+    expect(indexes.find((i) => i.key?.at === 1)).toBeUndefined();
   });
 });

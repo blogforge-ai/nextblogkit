@@ -109,6 +109,15 @@ BLOGPANEL_API_KEY=your-secure-api-key-must-be-at-least-32-characters-long
 # Set this to your real domain (no trailing slash) before going live.
 BLOGPANEL_SITE_URL=https://yourdomain.com
 BLOGPANEL_SITE_NAME="Your Site Name"
+
+# How many days the audit trail (nbk_audit) keeps entries for. Applied as a
+# MongoDB TTL index by \`npx next-blogpanel migrate\` — change this, re-run
+# migrate, and it resizes the index in place. Set it to 0 to keep every entry
+# forever. This is NOT a key in next-blogpanel.config.ts: \`migrate\` runs as
+# its own process and cannot read that file, so the environment is the only
+# place it can be set. A value that is not a whole number makes \`migrate\`
+# stop rather than guess — a TTL index deletes rows permanently.
+BLOGPANEL_AUDIT_RETENTION_DAYS=90
 `;
 }
 
