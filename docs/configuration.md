@@ -170,20 +170,14 @@ npx next-blogpanel migrate
 
 `0` means "never expire" — `migrate` simply does not create the TTL index in that case, rather than creating one with an effectively-infinite value.
 
-**Changing `retentionDays` after the index already exists breaks the next `migrate` run — it does not just fail to update.** The TTL index is named `at_1` (MongoDB's default name for an ascending index on `at`) and already exists with `expireAfterSeconds` set to the old value. Asking `createIndex` for the *same* key pattern with a *different* `expireAfterSeconds` is a hard conflict, not a silent no-op or an in-place update — MongoDB refuses with an error to that effect ("An equivalent index already exists with the same name but different options"). `migrate` does not catch this specifically, so the error propagates, `next-blogpanel migrate` prints `✗ Migration failed` and exits non-zero, and — because the audit index step runs *before* `ensureIndexes()` in `migrate` — every other index that call would have created or repaired is skipped for that run too, not just the audit one.
-
-If you need to change the retention window on a database that has already run `migrate` at least once, drop the existing index yourself first, then re-run `migrate`:
-
-```js
-// in a mongo shell or a one-off script
-db.nbk_audit.dropIndex('at_1');
-```
+**Changing `retentionDays` after the index already exists is handled for you — just run `migrate` again.** The TTL index is named `at_1` (MongoDB's default name for an ascending index on `at`). MongoDB refuses to redefine `expireAfterSeconds` on an existing index of the same key pattern via a plain `createIndex` call — a hard conflict ("An equivalent index already exists with the same name but different options"), not a silent no-op or an in-place update — so `migrate` checks the existing index's `expireAfterSeconds` against the value your current config calls for before it tries to create anything. If they differ, it drops the stale index and creates the new one (or, if you've set `retentionDays: 0`, simply drops it and leaves expiry off) in the same run. Nothing to do by hand:
 
 ```bash
+# change audit.retentionDays in next-blogpanel.config.ts, then:
 npx next-blogpanel migrate
 ```
 
-This is a gap worth knowing about before you pick a value, not a bug you are expected to hit day-to-day: most installs set `retentionDays` once, before the first `migrate`, and never touch it again. But it does mean "just bump the number and redeploy" is not safe once the index already exists — a deploy pipeline that runs `migrate` unconditionally on every release will fail loudly the first time someone changes it without also dropping the old index.
+A run where nothing changed is still a true no-op — `migrate` only touches the index when the configured value and the index's current value disagree.
 
 ## CLI
 
