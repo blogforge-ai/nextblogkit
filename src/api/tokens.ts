@@ -6,6 +6,11 @@ export async function GET(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    // Gated on tokens:write, not a read action — there is no tokens:read in
+    // the permission table (Task 3), and listing tokens is deliberately
+    // treated as admin business: the response exposes every token's name,
+    // prefix and role. Rather than add a fourth token action for this one
+    // read, the write grant doubles as the read gate.
     const denied = requirePermission(auth, 'tokens:write');
     if (denied) return denied;
 

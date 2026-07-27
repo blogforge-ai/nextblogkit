@@ -7,17 +7,52 @@ const API_DIR = join(process.cwd(), 'src', 'api');
 // media-file.ts is deliberately public: it serves post images to anonymous
 // readers. See the comment at the top of that file.
 const PUBLIC_ROUTES = new Set(['media-file.ts', 'sitemap.ts', 'rss.ts', 'middleware.ts']);
+const VERBS = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
+
+/**
+ * Strips comments before scanning, so a commented-out `requirePermission(...)`
+ * call — or the identifier merely mentioned in a docblock — cannot vouch for
+ * a handler that no longer actually calls it. Deliberately naive (it does not
+ * understand string literals); that is safe here because nothing in
+ * src/api's source puts "//" or "/*" inside a string.
+ */
+function stripComments(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+}
+
+/**
+ * Slices out exactly one exported handler's own source — from its
+ * `export async function VERB` line up to (but not including) the next
+ * exported handler in the file, or end of file. Scoping the check to this
+ * slice, rather than the whole file, is what stops a `requirePermission`
+ * call in one handler (say, POST) from making a completely different,
+ * unguarded handler (say, DELETE) in the same file look guarded.
+ */
+function handlerBody(strippedSrc: string, verb: string): string | null {
+  const startRe = new RegExp(`export async function ${verb}\\b`);
+  const startMatch = startRe.exec(strippedSrc);
+  if (!startMatch) return null;
+
+  const nextRe = /export async function \w+\b/g;
+  nextRe.lastIndex = startMatch.index + startMatch[0].length;
+  const nextMatch = nextRe.exec(strippedSrc);
+  const endIdx = nextMatch ? nextMatch.index : strippedSrc.length;
+
+  return strippedSrc.slice(startMatch.index, endIdx);
+}
 
 describe('route enforcement', () => {
-  it('every mutating route handler calls requirePermission', () => {
+  it('every mutating route handler calls requirePermission in its own body', () => {
     const files = readdirSync(API_DIR).filter((f) => f.endsWith('.ts') && !PUBLIC_ROUTES.has(f));
     const unguarded: string[] = [];
 
     for (const file of files) {
-      const src = readFileSync(join(API_DIR, file), 'utf-8');
-      for (const verb of ['POST', 'PUT', 'PATCH', 'DELETE']) {
-        const re = new RegExp(`export async function ${verb}\\b`);
-        if (re.test(src) && !src.includes('requirePermission')) {
+      const stripped = stripComments(readFileSync(join(API_DIR, file), 'utf-8'));
+
+      for (const verb of VERBS) {
+        const body = handlerBody(stripped, verb);
+        if (body === null) continue; // this file has no handler for this verb
+        if (!/requirePermission\s*\(/.test(body)) {
           unguarded.push(`${file}:${verb}`);
         }
       }
