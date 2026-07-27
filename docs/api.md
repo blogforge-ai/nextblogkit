@@ -162,6 +162,22 @@ updatePost(id, { })                              // → unchanged, silent (not m
 
 **An empty array is the way to clear the field.** It is the one shape that unambiguously says "make this empty". Before 1.1.1 a falsy value bypassed all of this and `$set` the raw scalar — `categories: ""` — over the array.
 
+### What an update may set, and what it refuses
+
+`updatePost` builds its write from the fields it has actually handled. It never spreads the input, so a field can no longer be written without passing through its own handling — which is how `PUT {"content": ""}` used to destroy a post's body *and* skip the revision that would have brought it back, and how `PUT {"slug": ""}` used to blank a permalink.
+
+| Field | Rule |
+|---|---|
+| `content` | Must be an array of blocks. `[]` clears the body **and takes a revision**. Anything else — `""`, `null`, `0`, an object — is refused: `400` over HTTP, a `TypeError` from the library, and **nothing at all is written**, not even the other fields in the same call. |
+| `slug` | Must be a non-empty string. `""` is refused the same way. (On *create* an empty slug still means "derive one from the title".) |
+| `categories` | See above — an unreadable value leaves the stored categories alone. |
+| `title`, `excerpt`, `contentHTML`, `contentText`, `coverImage`, `tags`, `author`, `seo`, `status`, `publishedAt`, `scheduledAt` | Written as given, when mentioned. Validated by the schema on the HTTP path. |
+| anything else | Ignored, with a warning naming it. `wordCount`, `readingTime`, `version` and `revisions` are derived from `content`; `_id` and `createdAt` never change. |
+
+`updateCategory` follows the same rules: a `slug` that is not a non-empty string is refused (it is what `/blog/category/[slug]` routes on and what every post's `categories` array points at), an unreadable `parentId` leaves the existing parent alone, and `postCount` is derived and cannot be set.
+
+Omitting a field is always the way to leave it alone.
+
 ### Migrating posts that already store names
 
 Before 1.1.0 nothing validated this field, so posts created through the API may have category names stored in it. Normalising writes does nothing for data already in the database:

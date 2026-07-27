@@ -19,7 +19,7 @@ import { calculateReadingTime, countWords, extractTextFromBlocks } from './readi
 import {
   resolveCategorySlugs,
   readCategoryField,
-  describeCategoryValue,
+  describeValue,
   unmatchedCategoryWarning,
   invalidCategoryValuesWarning,
   type CategoryRef,
@@ -225,6 +225,37 @@ export async function createPost(input: CreatePostInput, defaultAuthor?: BlogPos
   return { _id: result.insertedId, ...doc } as unknown as BlogPost;
 }
 
+/**
+ * The fields an update writes through untouched, when it mentions them.
+ *
+ * An explicit list because `updatePost` used to build its `$set` by spreading
+ * the whole input — see the comment on `updates` below for what that cost.
+ * Every field of `UpdatePostSchema` is either here or has its own handling
+ * (`slug`, `content`, `categories`), so nothing a documented update can carry
+ * is silently unreachable.
+ */
+const PASS_THROUGH_UPDATE_FIELDS = [
+  'title',
+  'excerpt',
+  'contentHTML',
+  'contentText',
+  'coverImage',
+  'tags',
+  'author',
+  'seo',
+  'status',
+  'publishedAt',
+  'scheduledAt',
+] as const;
+
+/** Every field an update may mention at all. */
+const UPDATABLE_FIELDS: ReadonlySet<string> = new Set<string>([
+  ...PASS_THROUGH_UPDATE_FIELDS,
+  'slug',
+  'content',
+  'categories',
+]);
+
 export async function updatePost(
   id: string,
   input: UpdatePostInput
@@ -234,7 +265,52 @@ export async function updatePost(
   const existing = await col.findOne({ _id: objectId });
   if (!existing) return null;
 
-  const updates: Record<string, unknown> = { ...input, updatedAt: new Date() };
+  const raw = input as Record<string, unknown>;
+
+  /**
+   * Built from fields this function has actually handled — never spread from
+   * the input.
+   *
+   * `{ ...input }` was the root of three rounds of the same defect. Spreading
+   * the raw input and *then* conditionally processing some fields means any
+   * field whose processing block is skipped still reaches `$set` unprocessed,
+   * so every per-field guard was bypassable by making its condition false:
+   *
+   *  - `if (input.content)` is false for `''`, so `{content: ''}` skipped the
+   *    revision snapshot and every derived recompute — and the spread then
+   *    wrote the empty string over the post's blocks. The body was destroyed
+   *    *and* the revision that would have made it recoverable was never taken.
+   *  - `if (input.slug && …)` is false for `''`, so `{slug: ''}` skipped
+   *    `ensureUniqueSlug` and blanked the post's public URL.
+   *  - `if (input.categories)` was the same shape, fixed in the round before
+   *    this one by deleting the key — a per-field patch for a structural
+   *    problem, which is why this is now structural.
+   *
+   * Both were reachable over HTTP: `z.any()` accepts `""` for `content`, and
+   * `z.string().optional()` has no `min` for `slug`. Building the other way
+   * round — allowlist in, handling per field — makes "written without being
+   * handled" unrepresentable rather than merely guarded against.
+   */
+  const updates: Record<string, unknown> = { updatedAt: new Date() };
+
+  for (const field of PASS_THROUGH_UPDATE_FIELDS) {
+    if (raw[field] !== undefined) updates[field] = raw[field];
+  }
+
+  // Ignored rather than written, and never silently: a caller who sends
+  // `wordCount` or `_id` is owed the news that it did nothing. (`_id` used to
+  // reach `$set` and fail the whole update with a MongoDB immutable-field
+  // error.) Nothing zod-parsed can land here — the route's schema strips
+  // unknown keys — so this only ever speaks to direct library callers.
+  const ignored = Object.keys(raw).filter((key) => !UPDATABLE_FIELDS.has(key));
+  if (ignored.length) {
+    console.warn(
+      `[blogpanel] updatePost(${id}): ignored ${ignored.length} field(s) an update cannot set: ` +
+        `${ignored.join(', ')}. Updatable: ${[...UPDATABLE_FIELDS].join(', ')}. ` +
+        `wordCount, readingTime, version and revisions are derived from content, and _id/createdAt ` +
+        `never change.`
+    );
+  }
 
   // Only when the update mentions categories: `UpdatePostSchema` is a partial,
   // and an absent key must leave the stored value alone.
@@ -245,44 +321,98 @@ export async function updatePost(
   // — and then rode the `...input` spread into `$set` as raw scalars, over the
   // post's array, with nothing logged. That is silent data loss producing
   // exactly the document shape that makes every component mapping the field
-  // throw. `updates.categories` is deleted first so the raw value can never
-  // survive the spread by any route, including `{categories: undefined}`,
-  // which the driver otherwise stores as `null`.
-  if ('categories' in input) {
-    delete updates.categories;
+  // throw. `categories` is no longer in the pass-through list at all, so the
+  // raw value now has no route into `updates` whatsoever — including
+  // `{categories: undefined}`, which the driver would otherwise store as
+  // `null`.
+  if (raw.categories !== undefined) {
+    const resolved = await normalizeCategoriesForWrite(
+      input.categories,
+      `updatePost(${id})`
+    );
 
-    if (input.categories !== undefined) {
-      const resolved = await normalizeCategoriesForWrite(
-        input.categories,
-        `updatePost(${id})`
+    // An array is the only shape that can say "make this empty", and `[]`
+    // still clears the field — that is a real instruction and the documented
+    // way to remove a post's categories. A value that yields nothing usable
+    // is not that instruction: clearing on it would destroy the post's
+    // categories on the strength of a value we have just reported as
+    // unreadable, which is the same guess-and-lose this release exists to
+    // remove. The field is left exactly as it is, and the log says so.
+    if (Array.isArray(input.categories) || resolved.length > 0) {
+      updates.categories = resolved;
+    } else {
+      console.warn(
+        `[blogpanel] updatePost(${id}): \`categories\` was ` +
+          `${describeValue(input.categories)}, which holds no category value, so the ` +
+          `post's existing categories were left unchanged. Send an array of slugs to set them, ` +
+          `or [] to clear them.`
       );
-
-      // An array is the only shape that can say "make this empty", and `[]`
-      // still clears the field — that is a real instruction and the documented
-      // way to remove a post's categories. A value that yields nothing usable
-      // is not that instruction: clearing on it would destroy the post's
-      // categories on the strength of a value we have just reported as
-      // unreadable, which is the same guess-and-lose this release exists to
-      // remove. The field is left exactly as it is, and the log says so.
-      if (Array.isArray(input.categories) || resolved.length > 0) {
-        updates.categories = resolved;
-      } else {
-        console.warn(
-          `[blogpanel] updatePost(${id}): \`categories\` was ` +
-            `${describeCategoryValue(input.categories)}, which holds no category value, so the ` +
-            `post's existing categories were left unchanged. Send an array of slugs to set them, ` +
-            `or [] to clear them.`
-        );
-      }
     }
   }
 
-  if (input.slug && input.slug !== existing.slug) {
-    updates.slug = await ensureUniqueSlug(input.slug, col, id);
+  /**
+   * A slug is the post's public URL. There is no reading of `''`, `'   '`,
+   * `null` or `42` that makes one, and the old truthy gate let every one of
+   * them through the guard and into `$set` unprocessed, blanking the permalink
+   * and every inbound link to it.
+   *
+   * Refused rather than ignored, which is the opposite of the call made for
+   * `categories` one block up, and deliberately so. An unreadable `categories`
+   * carries no instruction — there is nothing the caller wanted that we are
+   * failing to do. An unreadable `slug` or `content` is a caller actively
+   * trying to set the field: quietly declining and returning success would let
+   * a broken publishing pipeline run for weeks believing it had saved. The
+   * exception stops it at the first bad record with the data untouched, which
+   * is the same contract the post-commit throws violated from the other side.
+   *
+   * On *create* an empty slug still means "derive one from the title" — there
+   * is no existing URL to destroy there, and that is long-standing documented
+   * behaviour the admin panel depends on. Hence `UpdatePostSchema` overriding
+   * the field rather than `CreatePostSchema` tightening it.
+   */
+  if (raw.slug !== undefined) {
+    if (typeof raw.slug !== 'string' || raw.slug.trim() === '') {
+      throw new TypeError(
+        `[blogpanel] updatePost(${id}): \`slug\` must be a non-empty string; received ` +
+          `${describeValue(raw.slug)}. The update was refused and nothing was written. A post's ` +
+          `slug is its public URL: blanking it breaks that URL and every inbound link. Omit the ` +
+          `field to leave the slug as it is.`
+      );
+    }
+    if (raw.slug !== existing.slug) {
+      updates.slug = await ensureUniqueSlug(raw.slug, col, id);
+    }
   }
 
-  if (input.content) {
-    const contentText = input.contentText || extractTextFromBlocks(input.content);
+  /**
+   * `content` is `BlockContent[]`. `''` is not an empty array, and treating it
+   * as "clear the body" would be inventing an instruction out of a value we
+   * cannot read — on the field where being wrong is least recoverable.
+   *
+   * `[]` *is* that instruction, and still works: it clears the body, takes a
+   * revision, and recomputes the derived fields. That is the difference the
+   * old code lost — `if (input.content)` is false for `''` but true for `[]`,
+   * so the empty string skipped the revision snapshot and every recompute and
+   * was then written over the blocks by the spread. The body was destroyed and
+   * the one copy that would have brought it back was never taken.
+   */
+  if (raw.content !== undefined) {
+    if (!Array.isArray(raw.content)) {
+      throw new TypeError(
+        `[blogpanel] updatePost(${id}): \`content\` must be an array of blocks; received ` +
+          `${describeValue(raw.content)}. The update was refused and nothing was written — not ` +
+          `the body, and not the other fields in the same call. Send [] to clear the body; that ` +
+          `takes a revision first. Omit the field to leave the body as it is.`
+      );
+    }
+
+    const content = raw.content;
+    updates.content = content;
+
+    const contentText =
+      typeof raw.contentText === 'string' && raw.contentText
+        ? raw.contentText
+        : extractTextFromBlocks(content);
     updates.contentText = contentText;
     updates.wordCount = countWords(contentText);
     updates.readingTime = calculateReadingTime(contentText);
@@ -300,7 +430,7 @@ export async function updatePost(
       contentHTML: existing.contentHTML,
       savedAt: new Date(),
     };
-    // Same defect as the `categories` spread below, three lines away and found
+    // Same defect as the `existing.categories` spread further down, and found
     // while fixing it: `existing.revisions` is a stored field, and `|| []`
     // only covers the missing case. A scalar spread its characters into the
     // revision history and a number threw. Nothing in this package writes
@@ -452,6 +582,34 @@ export async function createCategory(input: CreateCategoryInput): Promise<Catego
   return { _id: result.insertedId, ...doc } as unknown as Category;
 }
 
+/** The fields a category update writes through untouched. `slug`/`parentId` are handled. */
+const PASS_THROUGH_CATEGORY_FIELDS = ['name', 'description', 'seo', 'order'] as const;
+
+const UPDATABLE_CATEGORY_FIELDS: ReadonlySet<string> = new Set<string>([
+  ...PASS_THROUGH_CATEGORY_FIELDS,
+  'slug',
+  'parentId',
+]);
+
+/**
+ * Built the same way as `updatePost`, and for the same reason: this function
+ * had the identical `{ ...input }` spread with the identical truthy gates, and
+ * it was reachable over HTTP through `PUT /categories`.
+ *
+ *  - `{slug: ''}` skipped `ensureUniqueSlug` and blanked a live category's
+ *    slug — which is what `/blog/category/[slug]` routes on, what every post's
+ *    `categories` array points at, and what `updateCategoryPostCount` matches.
+ *  - `{parentId: ''}` skipped the `ObjectId` conversion and wrote the empty
+ *    string over a real parent link (verified: the stored `ObjectId` became
+ *    `""`).
+ *
+ * Same two rules as posts. A slug that is not a usable slug is **refused**,
+ * because a caller sending one is actively trying to set the field and a quiet
+ * decline would let them believe it worked. A `parentId` that carries no id is
+ * **left alone and reported**, because it carries no instruction — and because
+ * inventing "clear the parent" out of `''` would be guessing. An invalid but
+ * non-empty id still throws from `new ObjectId(...)`, as it always has.
+ */
 export async function updateCategory(
   id: string,
   input: UpdateCategoryInput
@@ -459,12 +617,45 @@ export async function updateCategory(
   const col = await getCollection('nbk_categories');
   const objectId = new ObjectId(id);
 
-  const updates: Record<string, unknown> = { ...input };
-  if (input.slug) {
-    updates.slug = await ensureUniqueSlug(input.slug, col, id);
+  const raw = input as Record<string, unknown>;
+  const updates: Record<string, unknown> = {};
+
+  for (const field of PASS_THROUGH_CATEGORY_FIELDS) {
+    if (raw[field] !== undefined) updates[field] = raw[field];
   }
-  if (input.parentId) {
-    updates.parentId = new ObjectId(input.parentId);
+
+  const ignored = Object.keys(raw).filter((key) => !UPDATABLE_CATEGORY_FIELDS.has(key));
+  if (ignored.length) {
+    console.warn(
+      `[blogpanel] updateCategory(${id}): ignored ${ignored.length} field(s) an update cannot ` +
+        `set: ${ignored.join(', ')}. Updatable: ${[...UPDATABLE_CATEGORY_FIELDS].join(', ')}. ` +
+        `postCount is derived — it is recomputed from the posts themselves.`
+    );
+  }
+
+  if (raw.slug !== undefined) {
+    if (typeof raw.slug !== 'string' || raw.slug.trim() === '') {
+      throw new TypeError(
+        `[blogpanel] updateCategory(${id}): \`slug\` must be a non-empty string; received ` +
+          `${describeValue(raw.slug)}. The update was refused and nothing was written. A category's ` +
+          `slug is its URL and the value every post's \`categories\` array points at; blanking it ` +
+          `unlinks every post filed under it. Omit the field to leave the slug as it is.`
+      );
+    }
+    updates.slug = await ensureUniqueSlug(raw.slug, col, id);
+  }
+
+  if (raw.parentId !== undefined) {
+    if (typeof raw.parentId === 'string' && raw.parentId.trim() !== '') {
+      updates.parentId = new ObjectId(raw.parentId);
+    } else {
+      console.warn(
+        `[blogpanel] updateCategory(${id}): \`parentId\` was ${describeValue(raw.parentId)}, ` +
+          `which is not a category id, so the existing parent was left unchanged. There is no way ` +
+          `to clear a parent through this call — that would be guessing at what an unreadable ` +
+          `value meant.`
+      );
+    }
   }
 
   await col.updateOne({ _id: objectId }, { $set: updates });

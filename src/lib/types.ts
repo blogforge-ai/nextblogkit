@@ -235,7 +235,23 @@ export const CreatePostSchema = z.object({
   title: z.string().min(1, 'Title is required'),
   slug: z.string().optional(),
   excerpt: z.string().optional(),
-  content: z.any(), // BlockContent[] — validated structurally
+  /**
+   * The blocks. `z.array(z.any())`, not `z.any()`: the elements are still
+   * validated structurally rather than here, but the *container* is not
+   * negotiable.
+   *
+   * `z.any()` accepted `""`, and `PUT {"content": ""}` then destroyed a
+   * published post's body — `updatePost`'s `if (input.content)` gate was false
+   * for it, so no revision was taken, and the raw value was written anyway.
+   * `title` has always had `min(1)`, which is the proof that "this field must
+   * not be empty" was already a notion here; `content` and `slug` just never
+   * got it. `[]` is still accepted: an empty array is how you clear a body,
+   * and on that path `updatePost` takes a revision first.
+   *
+   * `.optional()` keeps the create path exactly as it was — `z.any()` accepted
+   * a missing key, and `createPost` defaults it to `[]`.
+   */
+  content: z.array(z.any()).optional(),
   contentHTML: z.string().optional(),
   contentText: z.string().optional(),
   coverImage: coverImageSchema.optional(),
@@ -258,7 +274,23 @@ export const CreatePostSchema = z.object({
   scheduledAt: z.coerce.date().optional(),
 });
 
-export const UpdatePostSchema = CreatePostSchema.partial();
+/**
+ * `slug` is overridden rather than tightened on `CreatePostSchema`, because
+ * the two paths genuinely differ.
+ *
+ * On **create**, an empty slug means "derive one from the title" —
+ * `createPost` does `input.slug || generateSlug(input.title)`, the admin panel
+ * relies on it (its slug field starts empty and is submitted as `''`), and
+ * there is no existing URL to lose.
+ *
+ * On **update** there is. `z.string().optional()` has no `min`, so
+ * `PUT {"slug": ""}` passed validation and blanked the post's permalink,
+ * breaking its public URL and every inbound link. Nothing can be derived here
+ * either: re-deriving from the title would silently move a live URL.
+ */
+export const UpdatePostSchema = CreatePostSchema.partial().extend({
+  slug: z.string().min(1, 'Slug cannot be empty').optional(),
+});
 
 export type CreatePostInput = z.infer<typeof CreatePostSchema>;
 export type UpdatePostInput = z.infer<typeof UpdatePostSchema>;
@@ -305,7 +337,10 @@ export const CreateCategorySchema = z.object({
   parentId: z.string().optional(),
 });
 
-export const UpdateCategorySchema = CreateCategorySchema.partial();
+/** `slug` overridden for the same reason as `UpdatePostSchema` — see the note there. */
+export const UpdateCategorySchema = CreateCategorySchema.partial().extend({
+  slug: z.string().min(1, 'Slug cannot be empty').optional(),
+});
 
 export type CreateCategoryInput = z.infer<typeof CreateCategorySchema>;
 export type UpdateCategoryInput = z.infer<typeof UpdateCategorySchema>;

@@ -141,7 +141,7 @@ export function readCategoryField(field: unknown): CategoryFieldValues {
 
   for (const item of items) {
     if (typeof item === 'string') values.push(item);
-    else if (item !== null && item !== undefined) invalid.push(describeCategoryValue(item));
+    else if (item !== null && item !== undefined) invalid.push(describeValue(item));
   }
 
   return { values, invalid };
@@ -160,9 +160,12 @@ function isIterable(value: unknown): value is Iterable<unknown> {
  * the diagnosis, since the mistake is usually the shape rather than the value.
  *
  * Total, like everything else on this path — a helper whose only job is to
- * describe a bad value must never be the thing that throws on one.
+ * describe a bad value must never be the thing that throws on one. Not
+ * category-specific despite living here (`db.ts` uses it for the `slug` and
+ * `content` refusals too); it is here because this is the module that already
+ * owns "explain to a caller what they actually sent".
  */
-export function describeCategoryValue(value: unknown): string {
+export function describeValue(value: unknown): string {
   if (typeof value === 'object' && value !== null) {
     try {
       const json = JSON.stringify(value);
