@@ -28,8 +28,12 @@ Renders a full post: breadcrumbs, header, cover image, body, table of contents, 
 | `showReadingProgress` | boolean | `true` | |
 | `basePath` | string | `'/blog'` | Blog URL prefix, used for every link the page builds |
 | `siteUrl` | string | `''` | Site origin, e.g. `https://example.com`. Only used to absolutise the JSON-LD URLs |
+| `siteName` | string | derived from `basePath` | Publication name for the JSON-LD `isPartOf` node |
+| `categories` | `{ name, slug }[]` | — | The blog's categories, for slug → name labels. Pass `listCategories()` |
 | `className` | string | `''` | |
 | `slots` | `BlogPostSlots` | — | |
+
+The `BlogPosting` links to its parent blog with `isPartOf` — a `Blog` node whose `@id` is `siteUrl` + `basePath` and whose `name` is `siteName` (falling back to the label derived from `basePath`). That is the property that tells search engines and AI crawlers the post belongs to a publication rather than being a loose page. It is emitted by `generateStructuredData()` too, from the same builder, so the two paths cannot drift. Without a `siteUrl` the property is omitted rather than emitted with a relative `@id`.
 
 Pass `siteUrl` if you want the emitted JSON-LD to be valid for crawlers. `BlogPostPage` has no `'use client'` directive of its own — it's a Server Component — but it's exported from the same `next-blogpanel/components` barrel as client components like `BlogSearch` and `ShareButtons`, and this package doesn't control which context a consuming app renders it from. Reading `BLOGPANEL_SITE_URL` internally would break the moment it's rendered from a client module graph, since server-only variables are never inlined into the browser bundle — so it's a prop instead. The default GridFS image URL is also root-relative. Without `siteUrl` the `image` property is omitted rather than emitted as a path nothing can resolve, and `@id`/breadcrumb items stay relative:
 
@@ -77,9 +81,10 @@ import { BlogListPage } from 'next-blogpanel/components';
 | `total` | number | *required* | Total matching posts, for pagination |
 | `page` | number | `1` | |
 | `postsPerPage` | number | `10` | |
-| `categories` | object[] | `[]` | |
+| `categories` | object[] | `[]` | The blog's categories. Feeds the sidebar *and* the card badge labels — pass it even with `showCategories={false}` |
 | `activeCategory` | string | — | Currently filtered category slug |
 | `showCategories` | boolean | `true` | |
+| `hideEmptyCategories` | boolean | `false` | Passed to `CategoryList` as `hideEmpty` |
 | `showSearch` | boolean | `true` | |
 | `layout` | `'grid'` \| `'list'` \| `'magazine'` | `'grid'` | |
 | `basePath` | string | `'/blog'` | |
@@ -123,7 +128,7 @@ import {
 
 | Component | Props |
 |---|---|
-| `BlogCard` | `post`, `layout` (`'vertical'` \| `'horizontal'`), `basePath` |
+| `BlogCard` | `post`, `layout` (`'vertical'` \| `'horizontal'`), `basePath`, `categories` |
 | `BlogSearch` | `apiPath` (`'/api/blog'`), `basePath`, `placeholder`, `onSearch` |
 | `TableOfContents` | `headings: { id, text, level }[]` |
 | `ShareButtons` | `url`, `title` |
@@ -131,7 +136,7 @@ import {
 | `Pagination` | `currentPage`, `totalPages`, `basePath`, `category` |
 | `AuthorCard` | `author: { name, avatar?, bio?, url? }` |
 | `BreadcrumbNav` | `items: { label, href? }[]` |
-| `CategoryList` | `categories`, `activeCategory`, `basePath` |
+| `CategoryList` | `categories`, `activeCategory`, `basePath`, `hideEmpty` |
 | `TagCloud` | `tags: { name, count }[]`, `basePath` |
 | `CodeBlock` | `code`, `language` (`'plaintext'`), `filename` |
 
@@ -141,6 +146,45 @@ Notes:
 - `TableOfContents` tracks the active heading with an `IntersectionObserver`. It takes an already-extracted heading list, not the post.
 - `TagCloud` sizes tags by relative count.
 - `CodeBlock` highlights with Shiki and includes a copy button.
+
+### Category labels
+
+`post.categories` holds category **slugs** — see [api.md](api.md#the-categories-contract). Every component that renders a category (`BlogCard`, `BlogPostPage`, and the scaffolded pages) therefore takes an optional `categories` catalogue and uses it to render the category's *name*:
+
+```tsx
+import { listCategories } from 'next-blogpanel/lib';
+
+const categories = await listCategories();
+
+<BlogCard post={post} categories={categories} />   // "AI Search & Discovery"
+<BlogCard post={post} />                            // "Ai Search Discovery"
+```
+
+The prop is optional and every component still renders standalone without it. Without the catalogue a slug-shaped value is humanised (`ai-search-discovery` → "Ai Search Discovery") and anything else is rendered verbatim, so a stored name — pre-migration data, or a value that matched no category — is never mangled. Pass the catalogue when you have it: only it can recover "AI Search & Discovery" from `ai-search-discovery`. The scaffolded pages do.
+
+The same lookup is exported for your own components:
+
+```tsx
+import { categoryLabel } from 'next-blogpanel/lib';
+
+categoryLabel('ai-search-discovery', categories); // 'AI Search & Discovery'
+categoryLabel('ai-search-discovery');             // 'Ai Search Discovery'
+```
+
+### `CategoryList` and `hideEmpty`
+
+```tsx
+<CategoryList categories={categories} activeCategory={slug} hideEmpty />
+```
+
+`hideEmpty` defaults to `false`, so the default is unchanged: whatever array you pass is what gets rendered. With it set, categories with no published posts are left out — except two cases, both deliberate:
+
+- the **active** category is always shown, even at zero. It is the filter the reader is currently on, and dropping it would make the sidebar disagree with the page.
+- a category whose `postCount` is missing entirely is kept. "Unknown" must not read as "empty" and silently blank the list.
+
+If it filters everything out, the component renders nothing at all, as it already did for an empty array.
+
+`postCount` counts published posts, and is maintained on every post write and recomputed by `next-blogpanel migrate`.
 
 ## Admin components
 

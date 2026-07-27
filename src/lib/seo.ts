@@ -1,6 +1,7 @@
 import type { BlogPost } from './types';
 import { getEnvConfig, getConfig } from './config';
 import { absoluteUrl } from './url';
+import { blogNode, type BlogNode } from './jsonld';
 
 export interface MetaTags {
   title: string;
@@ -106,6 +107,16 @@ export interface ArticleStructuredData {
     '@type': string;
     '@id': string;
   };
+  /**
+   * The publication this post belongs to.
+   *
+   * `mainEntityOfPage` says which page *is* the post; `isPartOf` says which
+   * blog it is part of, which is what search engines and AI crawlers read to
+   * treat the URL as an article within a publication rather than a loose page.
+   * Optional because it is omitted when `BLOGPANEL_SITE_URL` is unset — an
+   * `@id` other documents resolve and match on cannot be relative.
+   */
+  isPartOf?: BlogNode;
   wordCount: number;
   articleSection?: string;
 }
@@ -142,6 +153,11 @@ export function generateStructuredData(post: BlogPost): ArticleStructuredData {
       '@type': 'WebPage',
       '@id': postUrl,
     },
+    // Built by the shared helper so this and BlogPostPage's inline JSON-LD
+    // cannot drift apart. Undefined — and therefore absent from the emitted
+    // JSON — when BLOGPANEL_SITE_URL is unset, matching what `image` above
+    // already does rather than emitting a relative @id.
+    isPartOf: blogNode(config.basePath, env.BLOGPANEL_SITE_URL, env.BLOGPANEL_SITE_NAME),
     wordCount: post.wordCount,
     articleSection: post.categories[0],
   };

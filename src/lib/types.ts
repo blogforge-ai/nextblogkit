@@ -239,6 +239,16 @@ export const CreatePostSchema = z.object({
   contentHTML: z.string().optional(),
   contentText: z.string().optional(),
   coverImage: coverImageSchema.optional(),
+  /**
+   * Category **slugs**.
+   *
+   * Still `z.array(z.string())` because a category name is also accepted: the
+   * value is resolved to the canonical slug at the write boundary
+   * (`createPost`/`updatePost` → `resolveCategorySlugs`), which is the only
+   * layer that can see the category collection this schema cannot. A value
+   * matching neither a slug nor a name is stored unchanged and reported in the
+   * response's `warnings`. See `lib/categories.ts` for the matching rules.
+   */
   categories: z.array(z.string()).default([]),
   tags: z.array(z.string()).default([]),
   author: AuthorSchema.optional(),
@@ -377,6 +387,12 @@ export interface ApiSuccessResponse<T = unknown> {
     total: number;
     totalPages: number;
   };
+  /**
+   * Present only when the request succeeded but did something the caller
+   * probably did not intend — today, category values that matched no category
+   * and were therefore stored verbatim. Absent otherwise.
+   */
+  warnings?: string[];
 }
 
 export interface ApiErrorResponse {

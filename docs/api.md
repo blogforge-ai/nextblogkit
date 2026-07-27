@@ -51,6 +51,14 @@ Error:
 
 `meta` is present only on list endpoints.
 
+A successful response may also carry `warnings`, an array of strings, when the request worked but did something you probably did not intend — today, only [category values that matched no category](#the-categories-contract):
+
+```json
+{ "success": true, "data": { }, "warnings": ["1 category value(s) matched no category and were stored as-is: \"Ghost\". …"] }
+```
+
+The field is absent when there is nothing to report, so `warnings` in a response is always worth reading.
+
 ## Posts
 
 | Method | Endpoint | Description |
@@ -91,7 +99,7 @@ List query parameters: `page` (1), `limit` (10), `category`, `tag`, `status`, `q
 | `contentText` | string | No | Plain text, used for full-text search |
 | `excerpt` | string | No | Generated from content if omitted |
 | `status` | `draft` \| `published` \| `scheduled` \| `archived` | No | Defaults to `draft` |
-| `categories` | string[] | No | Category slugs |
+| `categories` | string[] | No | Category slugs — names are accepted and resolved, see below |
 | `tags` | string[] | No | |
 | `author` | `{ name, bio?, avatar?, url? }` | No | |
 | `seo` | `{ metaTitle?, metaDescription?, canonicalUrl?, ogImage?, ogType?, noIndex?, focusKeyword?, structuredData? }` | No | |
@@ -100,6 +108,44 @@ List query parameters: `page` (1), `limit` (10), `category`, `tag`, `status`, `q
 | `scheduledAt` | ISO date | No | |
 
 `readingTime`, `wordCount`, `version` and `revisions` are maintained by the server.
+
+### The categories contract
+
+**`post.categories` stores category slugs.** It is what `/blog/category/[slug]` routes on and what `postCount` is counted with, so it is the stored form regardless of what you send.
+
+You may send either a slug or a category **name**; the value is resolved to the canonical slug before it is stored, on create and on update, through the API and through `createPost`/`updatePost` called directly:
+
+```json
+{ "categories": ["AI Search & Discovery"] }   →  stored as ["ai-search-discovery"]
+{ "categories": ["ai-search-discovery"] }     →  stored as ["ai-search-discovery"]
+{ "categories": ["  ai search & discovery "] } →  stored as ["ai-search-discovery"]
+```
+
+Matching rules, most specific first:
+
+1. an exact slug — the canonical form, never reinterpreted;
+2. a category name, compared case-insensitively and tolerant of leading, trailing and repeated whitespace;
+3. a slug under the same case/whitespace tolerance.
+
+Case and whitespace are formatting, not content, and a name copied from a UI or a spreadsheet routinely differs by exactly that much. Matching stops there on purpose: punctuation is content, so `"AI Search and Discovery"` does **not** resolve to `"AI Search & Discovery"` — they are plausibly two different categories, and guessing would invent data.
+
+Values that resolve to the same category are deduplicated, and blank entries are dropped.
+
+**A value that matches neither a slug nor a name is stored exactly as you sent it**, and the response carries a `warnings` entry naming it and listing the slugs that do exist. It is not dropped, and no category is created for it — but be clear about what such a value is: it will not appear in any category listing, `/blog/category/<value>` will not find it, and it is not counted in `postCount`. Either create the category and run `next-blogpanel migrate`, or correct the post.
+
+### Migrating posts that already store names
+
+Before 1.1.0 nothing validated this field, so posts created through the API may have category names stored in it. Normalising writes does nothing for data already in the database:
+
+```bash
+npx next-blogpanel migrate
+```
+
+The migration converts stored names to slugs, leaves already-slug values and unmatched values untouched, reports both, and recomputes `postCount` for every category involved. It is idempotent — running it twice changes nothing — and safe to run on a database that never had the problem.
+
+### `postCount`
+
+`Category.postCount` is the number of **published** posts in that category. It is refreshed on every post create, update and delete, and recomputed from scratch by `next-blogpanel migrate`. Categories a post joins *and* leaves are both refreshed, and a refresh that fails is logged rather than failing the write it follows — run the migration to repair.
 
 ## Media
 
@@ -189,6 +235,9 @@ import { defineConfig, setConfig, isConfigInstalled, getConfig, getEnvConfig, ge
 import { getDb, getCollection, ensureIndexes } from 'next-blogpanel';
 import { createPost, updatePost, deletePost, getPostBySlug, getPostById, listPosts } from 'next-blogpanel';
 import { createCategory, updateCategory, deleteCategory, listCategories, getCategoryBySlug } from 'next-blogpanel';
+import { resolveCategorySlugs, resolvePostCategories, categoryLabel, humanizeSlug, normalizeCategoryKey, unmatchedCategoryWarning } from 'next-blogpanel';
+import type { CategoryRef, ResolvedCategories } from 'next-blogpanel';
+import { blogNode, type BlogNode } from 'next-blogpanel';
 import { createMedia, deleteMedia, listMedia, getSettings, updateSettings } from 'next-blogpanel';
 import { generateSlug, ensureUniqueSlug, searchPosts } from 'next-blogpanel';
 import { processImage, ImageTooLargeError, absoluteUrl, isAbsoluteUrl } from 'next-blogpanel';
@@ -207,6 +256,7 @@ import { getConfig, setConfig, isR2Configured, getDb, listPosts, getPostBySlug, 
 import { getStorageProvider, getStorageProviderByName, registerStorageProvider, processImage } from 'next-blogpanel/lib';
 import type { StorageProvider } from 'next-blogpanel/lib';
 import { listCategories, getCategoryBySlug, generateMetaTags, calculateSEOScore } from 'next-blogpanel/lib';
+import { categoryLabel, resolveCategorySlugs, resolvePostCategories } from 'next-blogpanel/lib';
 
 // Blog components (client)
 import { BlogListPage, BlogPostPage, BlogCard, BlogSearch } from 'next-blogpanel/components';

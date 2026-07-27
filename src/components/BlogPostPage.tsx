@@ -6,6 +6,8 @@ import { ReadingProgressBar } from './ReadingProgressBar';
 import { BreadcrumbNav } from './BreadcrumbNav';
 import { BlogCard } from './BlogCard';
 import { absoluteUrl } from '../lib/url';
+import { blogNode } from '../lib/jsonld';
+import { categoryLabel, type CategoryRef } from '../lib/categories';
 
 export interface BlogPostSlots {
   header?: React.ReactNode;
@@ -45,6 +47,20 @@ interface BlogPostPageProps {
    * rather than emitted as an unresolvable path.
    */
   siteUrl?: string;
+  /**
+   * Name of the publication, used for the `Blog` node the post's `isPartOf`
+   * points at — the value of `BLOGPANEL_SITE_NAME`, passed as a prop for the
+   * same reason `siteUrl` is. Falls back to the label derived from `basePath`
+   * ("Blog", "Articles"), so the node is still emitted without it.
+   */
+  siteName?: string;
+  /**
+   * The blog's categories, for turning the slugs in `post.categories` into
+   * human labels in the header, the breadcrumbs and the related-post cards.
+   * Pass `listCategories()` straight through. Optional — without it, slugs are
+   * humanised and non-slug values render verbatim. See `lib/categories.ts`.
+   */
+  categories?: CategoryRef[];
   className?: string;
   slots?: BlogPostSlots;
 }
@@ -60,6 +76,8 @@ export function BlogPostPage({
   showReadingProgress = true,
   basePath = '/blog',
   siteUrl = '',
+  siteName,
+  categories,
   className = '',
   slots,
 }: BlogPostPageProps) {
@@ -103,6 +121,14 @@ export function BlogPostPage({
   })();
   const hasTOC = showTOC && tocPosition !== 'none' && headings.length > 2;
   const hasSidebarTOC = hasTOC && tocPosition === 'sidebar';
+  const label = (cat: string) => categoryLabel(cat, categories);
+
+  // Built by the shared helper, not inline: `generateStructuredData()` in
+  // lib/seo.ts emits the same node for consumers who build their own page, and
+  // two inline copies of it would drift. Omitted entirely when siteUrl is
+  // unknown — an `@id` is meant to be resolved and matched on, so a relative
+  // one is invalid rather than approximate.
+  const isPartOf = blogNode(basePath, siteUrl, siteName || blogLabel);
 
   // Build JSON-LD structured data
   const blogPostingLd = {
@@ -119,8 +145,9 @@ export function BlogPostPage({
       ...(post.author?.url ? { url: post.author.url } : {}),
     },
     mainEntityOfPage: { '@type': 'WebPage', '@id': ldUrl(postUrl) },
+    ...(isPartOf ? { isPartOf } : {}),
     ...(post.wordCount ? { wordCount: post.wordCount } : {}),
-    ...(post.categories?.[0] ? { articleSection: post.categories[0] } : {}),
+    ...(post.categories?.[0] ? { articleSection: label(post.categories[0]) } : {}),
   };
 
   const breadcrumbLd = {
@@ -131,7 +158,7 @@ export function BlogPostPage({
       { '@type': 'ListItem', position: 2, name: blogLabel, item: ldUrl(basePath) },
       ...(post.categories?.[0]
         ? [
-            { '@type': 'ListItem', position: 3, name: post.categories[0], item: ldUrl(`${basePath}/category/${post.categories[0]}`) },
+            { '@type': 'ListItem', position: 3, name: label(post.categories[0]), item: ldUrl(`${basePath}/category/${post.categories[0]}`) },
             { '@type': 'ListItem', position: 4, name: post.title },
           ]
         : [{ '@type': 'ListItem', position: 3, name: post.title }]),
@@ -184,7 +211,7 @@ export function BlogPostPage({
             { label: 'Home', href: '/' },
             { label: blogLabel, href: basePath },
             ...(post.categories?.[0]
-              ? [{ label: post.categories[0], href: `${basePath}/category/${post.categories[0]}` }]
+              ? [{ label: label(post.categories[0]), href: `${basePath}/category/${post.categories[0]}` }]
               : []),
             { label: post.title },
           ]}
@@ -195,7 +222,7 @@ export function BlogPostPage({
             <div className="nbp-post-categories">
               {post.categories.map((cat: string) => (
                 <a key={cat} href={`${basePath}/category/${cat}`} className="nbp-post-category">
-                  {cat}
+                  {label(cat)}
                 </a>
               ))}
             </div>
@@ -275,7 +302,12 @@ export function BlogPostPage({
             <h2 className="nbp-related-title">Related Posts</h2>
             <div className="nbp-related-grid">
               {relatedPosts.map((p) => (
-                <BlogCard key={String(p._id || p.slug)} post={p} basePath={basePath} />
+                <BlogCard
+                  key={String(p._id || p.slug)}
+                  post={p}
+                  basePath={basePath}
+                  categories={categories}
+                />
               ))}
             </div>
           </section>

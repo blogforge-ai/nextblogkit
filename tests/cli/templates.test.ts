@@ -96,6 +96,26 @@ describe('getTemplates', () => {
     expect(setup.content).toContain("import config from '../../next-blogpanel.config'");
   });
 
+  it('gives every rendered category a way back to its human name', () => {
+    // post.categories stores slugs (1.1.0 normalises names to slugs on write).
+    // A scaffold that renders the raw value shows "ai-search-discovery" where
+    // the reader used to see "AI Search & Discovery" — the regression the
+    // display-resolution work exists to prevent. Every template that renders a
+    // category must therefore hand the catalogue to whatever renders it.
+    const templates = getTemplates(CUSTOM);
+    const byPath = (p: string) => templates.find((t) => t.path === p)!;
+
+    for (const path of ['blogs/page.tsx', 'blogs/category/[slug]/page.tsx']) {
+      expect(byPath(path).content).toContain('categories={JSON.parse(JSON.stringify(categories))}');
+    }
+
+    const postPage = byPath('blogs/[slug]/page.tsx').content;
+    expect(postPage).toContain('listCategories');
+    expect(postPage).toContain('categoryLabel(post.categories[0], categories)');
+    expect(postPage).toContain('categoryLabel(cat, categories)');
+    expect(postPage).toContain('categories={categories}');
+  });
+
   it('collapses the blog and admin trees onto each other when both paths normalise to the site root', () => {
     // Pinning the underlying invariant: getTemplates itself has no guard against
     // this, so it silently produces duplicate paths. init.ts is responsible for

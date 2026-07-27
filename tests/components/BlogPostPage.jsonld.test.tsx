@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+/**
+ * `isPartOf` on `BlogPosting` (1.1.0), across BOTH JSON-LD paths.
+ *
+ * `src/lib/seo.ts` (`generateStructuredData`) and `src/components/BlogPostPage.tsx`
+ * each emit their own `BlogPosting`. Neither linked the post to its parent
+ * `Blog`, which is the property that tells search engines and AI crawlers the
+ * post belongs to a publication. This file asserts both paths emit it and — the
+ * part that rots — that they emit *the same node*.
+ *
+ * Runs under jsdom so the component can be rendered, and sets the server env
+ * vars `generateStructuredData` needs before either module is touched;
+ * neither path reads the database.
+ */
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
+import React from 'react';
+import { render, cleanup } from '@testing-library/react';
+
+process.env.BLOGPANEL_MONGODB_URI = 'mongodb://127.0.0.1:27017/unused';
+process.env.BLOGPANEL_API_KEY = 'test-api-key-that-is-at-least-32-characters-long';
+
+import { BlogPostPage } from '../../src/components/BlogPostPage';
+import { generateStructuredData } from '../../src/lib/seo';
+import { resetEnvCache } from '../../src/lib/config';
+import type { BlogPost } from '../../src/lib/types';
+
+const SITE_URL = 'https://example.com';
+const SITE_NAME = 'Example';
+
+function withEnv(siteUrl: string) {
+  process.env.BLOGPANEL_SITE_URL = siteUrl;
+  process.env.BLOGPANEL_SITE_NAME = SITE_NAME;
+  resetEnvCache();
+}
+
+const post = {
+  title: 'A post',
+  slug: 'a-post',
+  excerpt: 'An excerpt',
+  contentHTML: '<p>Body</p>',
+  categories: ['engineering'],
+  tags: [],
+  author: { name: 'Author' },
+  wordCount: 400,
+  readingTime: 2,
+  publishedAt: new Date('2026-01-01T00:00:00Z'),
+  updatedAt: new Date('2026-01-02T00:00:00Z'),
+  createdAt: new Date('2026-01-01T00:00:00Z'),
+} as unknown as BlogPost;
+
+function renderedBlogPostingLd(props: Record<string, unknown> = {}) {
+  const { container } = render(
+    <BlogPostPage post={post} basePath="/blog" siteUrl={SITE_URL} {...props} />
+  );
+  const scripts = Array.from(
+    container.querySelectorAll('script[type="application/ld+json"]')
+  ).map((s) => JSON.parse(s.textContent || '{}'));
+  return scripts.find((s) => s['@type'] === 'BlogPosting');
+}
+
+beforeEach(() => withEnv(SITE_URL));
+afterEach(cleanup);
+
+describe('generateStructuredData — isPartOf', () => {
+  it('links the BlogPosting to its parent Blog', () => {
+    const ld = generateStructuredData(post);
+    expect(ld.isPartOf).toEqual({
+      '@type': 'Blog',
+      '@id': 'https://example.com/blog',
+      name: SITE_NAME,
+    });
+  });
+
+  it('omits isPartOf rather than emitting a relative @id when SITE_URL is unset', () => {
+    withEnv('');
+    expect(generateStructuredData(post).isPartOf).toBeUndefined();
+  });
+
+  it('leaves mainEntityOfPage alone', () => {
+    expect(generateStructuredData(post).mainEntityOfPage).toEqual({
+      '@type': 'WebPage',
+      '@id': 'https://example.com/blog/a-post',
+    });
+  });
+});
+
+describe('BlogPostPage — isPartOf', () => {
+  it('links the BlogPosting to its parent Blog', () => {
+    expect(renderedBlogPostingLd()!.isPartOf).toEqual({
+      '@type': 'Blog',
+      '@id': 'https://example.com/blog',
+      name: 'Blog',
+    });
+  });
+
+  it('uses the siteName prop as the Blog name when given', () => {
+    expect(renderedBlogPostingLd({ siteName: SITE_NAME })!.isPartOf).toEqual({
+      '@type': 'Blog',
+      '@id': 'https://example.com/blog',
+      name: SITE_NAME,
+    });
+  });
+
+  it('follows basePath', () => {
+    expect(renderedBlogPostingLd({ basePath: '/articles' })!.isPartOf['@id']).toBe(
+      'https://example.com/articles'
+    );
+  });
+
+  it('omits isPartOf rather than emitting a relative @id when no siteUrl is passed', () => {
+    expect(renderedBlogPostingLd({ siteUrl: '' })!.isPartOf).toBeUndefined();
+  });
+});
+
+describe('the two JSON-LD paths must not drift', () => {
+  it('emits an identical isPartOf node for the same post and site', () => {
+    const fromLib = generateStructuredData(post).isPartOf;
+    const fromComponent = renderedBlogPostingLd({ siteName: SITE_NAME })!.isPartOf;
+    expect(fromComponent).toEqual(fromLib);
+  });
+});

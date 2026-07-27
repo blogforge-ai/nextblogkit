@@ -18,9 +18,16 @@ interface BlogListPageProps {
   total: number;
   page?: number;
   postsPerPage?: number;
+  /**
+   * The blog's categories. Feeds the sidebar list *and* the slug → name lookup
+   * every `BlogCard` uses for its badges, so pass it even when
+   * `showCategories` is false.
+   */
   categories?: any[];
   activeCategory?: string;
   showCategories?: boolean;
+  /** Leave zero-post categories out of the sidebar. See `CategoryList.hideEmpty`. */
+  hideEmptyCategories?: boolean;
   showSearch?: boolean;
   layout?: 'grid' | 'list' | 'magazine';
   basePath?: string;
@@ -37,6 +44,7 @@ export function BlogListPage({
   categories = [],
   activeCategory,
   showCategories = true,
+  hideEmptyCategories = false,
   showSearch = true,
   layout = 'grid',
   basePath = '/blog',
@@ -73,6 +81,7 @@ export function BlogListPage({
                       post={post}
                       layout={layout === 'list' ? 'horizontal' : 'vertical'}
                       basePath={basePath}
+                      categories={categories}
                     />
                   )
                 )}
@@ -95,6 +104,7 @@ export function BlogListPage({
                 categories={categories}
                 activeCategory={activeCategory}
                 basePath={basePath}
+                hideEmpty={hideEmptyCategories}
               />
             </aside>
           ))}

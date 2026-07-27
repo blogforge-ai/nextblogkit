@@ -5,7 +5,10 @@ import {
   createPost,
   updatePost,
   deletePost,
+  resolvePostCategories,
+  listCategories,
 } from '../lib/db';
+import { unmatchedCategoryWarning } from '../lib/categories';
 import { CreatePostSchema, UpdatePostSchema, type PostStatus } from '../lib/types';
 import {
   jsonSuccess,
@@ -14,6 +17,28 @@ import {
   getSearchParams,
   parseIntParam,
 } from './middleware';
+
+/**
+ * The `warnings` to attach to a successful write, if any.
+ *
+ * A category value that matches neither a slug nor a category name is stored
+ * as submitted — it is not dropped, and no category is invented for it — but
+ * it will never appear in a category listing or count towards `postCount`.
+ * Rejecting the write instead was the alternative considered and declined: it
+ * would turn a request that returns 201 today into a 400 the moment a working
+ * integration upgrades, over data this release is otherwise able to accept.
+ * Silence was the third option, and silence is the bug being fixed.
+ */
+async function categoryWarnings(
+  values: readonly string[] | null | undefined
+): Promise<string[] | undefined> {
+  if (!values || values.length === 0) return undefined;
+
+  const { unmatched } = await resolvePostCategories(values);
+  if (unmatched.length === 0) return undefined;
+
+  return [unmatchedCategoryWarning(unmatched, await listCategories())];
+}
 
 export async function GET(request: Request) {
   try {
@@ -73,8 +98,14 @@ export async function POST(request: Request) {
       return jsonError('VALIDATION_ERROR', errors.join('; '));
     }
 
+    // Resolved here as well as inside createPost() so the caller — who is on
+    // the other end of an HTTP request and will never see the server console —
+    // is told which of the values they sent matched no category. createPost()
+    // normalises again for direct library callers; the second pass is a no-op.
+    const warnings = await categoryWarnings(parsed.data.categories);
+
     const post = await createPost(parsed.data);
-    return jsonSuccess(post, undefined, 201);
+    return jsonSuccess(post, undefined, 201, warnings);
   } catch (error) {
     console.error('[blogpanel] POST /posts error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to create post', 500);
@@ -98,10 +129,12 @@ export async function PUT(request: Request) {
       return jsonError('VALIDATION_ERROR', errors.join('; '));
     }
 
+    const warnings = await categoryWarnings(parsed.data.categories);
+
     const post = await updatePost(id, parsed.data);
     if (!post) return jsonError('NOT_FOUND', 'Post not found', 404);
 
-    return jsonSuccess(post);
+    return jsonSuccess(post, undefined, 200, warnings);
   } catch (error) {
     console.error('[blogpanel] PUT /posts error:', error);
     return jsonError('INTERNAL_ERROR', 'Failed to update post', 500);

@@ -27,6 +27,7 @@ export {
   deleteCategory,
   listCategories,
   getCategoryBySlug,
+  resolvePostCategories,
   createMedia,
   deleteMedia,
   listMedia,
@@ -75,6 +76,21 @@ export type { ProcessedImage } from './lib/image';
 
 // URLs
 export { absoluteUrl, isAbsoluteUrl } from './lib/url';
+
+// Categories — the `post.categories` slug contract, both directions:
+// `resolveCategorySlugs` for writing, `categoryLabel` for display.
+export {
+  resolveCategorySlugs,
+  categoryLabel,
+  humanizeSlug,
+  normalizeCategoryKey,
+  unmatchedCategoryWarning,
+} from './lib/categories';
+export type { CategoryRef, ResolvedCategories } from './lib/categories';
+
+// JSON-LD node builders shared by lib/seo.ts and BlogPostPage
+export { blogNode } from './lib/jsonld';
+export type { BlogNode } from './lib/jsonld';
 
 // Editor
 export { renderBlocksToHTML, extractHeadings, extractFAQItems } from './editor/renderer';

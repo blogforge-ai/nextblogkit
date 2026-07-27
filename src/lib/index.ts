@@ -8,7 +8,17 @@ export {
   isR2Configured,
   ConfigNotInstalledError,
 } from './config';
-export { getDb, getCollection, ensureIndexes, listPosts, getPostBySlug, getPostById, listCategories, getCategoryBySlug } from './db';
+export { getDb, getCollection, ensureIndexes, listPosts, getPostBySlug, getPostById, listCategories, getCategoryBySlug, resolvePostCategories } from './db';
+export {
+  resolveCategorySlugs,
+  categoryLabel,
+  humanizeSlug,
+  normalizeCategoryKey,
+  unmatchedCategoryWarning,
+} from './categories';
+export type { CategoryRef, ResolvedCategories } from './categories';
+export { blogNode } from './jsonld';
+export type { BlogNode } from './jsonld';
 export {
   R2StorageProvider,
   GridFSStorageProvider,

@@ -234,6 +234,7 @@ export default async function Blog({ searchParams }: Props) {
                 <BlogCard
                   key={String(post._id || post.slug)}
                   post={JSON.parse(JSON.stringify(post))}
+                  categories={JSON.parse(JSON.stringify(categories))}
                   basePath="${blogUrl}"
                 />
               ))}
@@ -268,7 +269,7 @@ export default async function Blog({ searchParams }: Props) {
     {
       path: `${blogDir}/[slug]/page.tsx`,
       content: `import { AuthorCard, BreadcrumbNav, ShareButtons, ReadingProgressBar, BlogCard } from 'next-blogpanel/components';
-import { getPostBySlug, listPosts, generateMetaTags } from 'next-blogpanel/lib';
+import { getPostBySlug, listPosts, listCategories, categoryLabel, generateMetaTags } from 'next-blogpanel/lib';
 import type { Metadata } from 'next';
 
 interface Props {
@@ -296,6 +297,11 @@ export default async function BlogPost({ params }: Props) {
   if (!post) {
     return <div className="nbp-not-found">Post not found</div>;
   }
+
+  // post.categories holds category SLUGS. categoryLabel() turns each one back
+  // into the category's name for display; without the catalogue it falls back
+  // to a humanised slug. Drop this and your badges read "ai-search-discovery".
+  const categories = JSON.parse(JSON.stringify(await listCategories()));
 
   let relatedPosts: any[] = [];
   if (post.categories?.length) {
@@ -326,7 +332,7 @@ export default async function BlogPost({ params }: Props) {
           { label: 'Home', href: '/' },
           { label: 'Blog', href: '${blogUrl}' },
           ...(post.categories?.[0]
-            ? [{ label: post.categories[0], href: \`${blogUrl}/category/\${post.categories[0]}\` }]
+            ? [{ label: categoryLabel(post.categories[0], categories), href: \`${blogUrl}/category/\${post.categories[0]}\` }]
             : []),
           { label: post.title },
         ]}
@@ -337,7 +343,7 @@ export default async function BlogPost({ params }: Props) {
           <div className="nbp-post-categories">
             {post.categories.map((cat: string) => (
               <a key={cat} href={\`${blogUrl}/category/\${cat}\`} className="nbp-post-category">
-                {cat}
+                {categoryLabel(cat, categories)}
               </a>
             ))}
           </div>
@@ -376,7 +382,7 @@ export default async function BlogPost({ params }: Props) {
           <h2 className="nbp-related-title">Related Posts</h2>
           <div className="nbp-related-grid">
             {relatedPosts.map((p) => (
-              <BlogCard key={String(p._id)} post={JSON.parse(JSON.stringify(p))} basePath="${blogUrl}" />
+              <BlogCard key={String(p._id)} post={JSON.parse(JSON.stringify(p))} categories={categories} basePath="${blogUrl}" />
             ))}
           </div>
         </section>
@@ -433,6 +439,7 @@ export default async function CategoryPage({ params, searchParams }: Props) {
                 <BlogCard
                   key={String(post._id || post.slug)}
                   post={JSON.parse(JSON.stringify(post))}
+                  categories={JSON.parse(JSON.stringify(categories))}
                   basePath="${blogUrl}"
                 />
               ))}

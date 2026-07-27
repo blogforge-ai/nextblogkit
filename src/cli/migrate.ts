@@ -1,4 +1,115 @@
 import { getDb, ensureIndexes } from '../lib/db';
+import { resolveCategorySlugs, type CategoryRef } from '../lib/categories';
+
+/**
+ * 1.0.x → 1.1.0: `post.categories` values that are category *names* become
+ * category slugs.
+ *
+ * Normalising writes fixes nothing that is already stored, and stored names
+ * are exactly what breaks: `updateCategoryPostCount()` counts with
+ * `{ categories: <slug> }`, so a post filed under "AI Search & Discovery"
+ * counts towards nothing, and `/blog/category/AI Search & Discovery` is not a
+ * URL anyone reaches.
+ *
+ * Three properties this has to hold, all covered by tests:
+ *
+ *  - **idempotent** — a value that is already a slug matches on the exact-slug
+ *    pass and is written back identically, so a second run is a no-op;
+ *  - **lossless** — a value matching no category is left exactly as it is.
+ *    Deleting it would destroy the only record of the author's intent, and
+ *    creating a category for it would invent data from a typo. It is reported
+ *    instead, so the operator can create the category (or fix the post) and
+ *    run this again;
+ *  - **counts recomputed** — for every category the pass touched, plus every
+ *    category any affected post now belongs to. That is the number the user
+ *    actually looks at, and it is what has been wrong all along.
+ */
+async function migrateCategories(): Promise<void> {
+  const db = await getDb();
+  const categories = db.collection('nbk_categories');
+  const posts = db.collection('nbk_posts');
+
+  const refs = (await categories
+    .find({}, { projection: { name: 1, slug: 1 } })
+    .toArray()) as unknown as CategoryRef[];
+
+  if (refs.length === 0) {
+    // Nothing to resolve against. Reporting every value as unmatched here
+    // would be noise, not information — on a fresh install it is every post.
+    return;
+  }
+
+  const cursor = posts.find(
+    { categories: { $exists: true, $ne: [] } },
+    { projection: { categories: 1 } }
+  );
+
+  let changedPosts = 0;
+  let changedValues = 0;
+  const unmatchedValues = new Set<string>();
+  const unmatchedPosts = new Set<string>();
+  const touched = new Set<string>();
+
+  for await (const post of cursor) {
+    const before = (post.categories as string[]) || [];
+    const { categories: after, unmatched } = resolveCategorySlugs(before, refs);
+
+    for (const value of unmatched) {
+      unmatchedValues.add(value);
+      unmatchedPosts.add(String(post._id));
+    }
+
+    const identical =
+      before.length === after.length && before.every((value, i) => value === after[i]);
+    if (identical) {
+      // Still counted for the postCount pass: its numbers can be stale for
+      // reasons that have nothing to do with this migration (nothing used to
+      // recompute them at all).
+      for (const slug of after) touched.add(slug);
+      continue;
+    }
+
+    await posts.updateOne({ _id: post._id }, { $set: { categories: after } });
+    changedPosts++;
+    changedValues += before.filter((value) => !after.includes(value)).length;
+    for (const slug of [...before, ...after]) touched.add(slug);
+  }
+
+  if (changedPosts > 0) {
+    console.log(
+      `  ✓ Normalised categories on ${changedPosts} post(s): ${changedValues} value(s) resolved to a category slug`
+    );
+  }
+
+  if (unmatchedValues.size > 0) {
+    const values = Array.from(unmatchedValues).map((value) => `"${value}"`).join(', ');
+    console.log(
+      `  ⚠ ${unmatchedValues.size} value(s) on ${unmatchedPosts.size} post(s) match no category and were left unchanged:`
+    );
+    console.log(`    ${values}`);
+    console.log(
+      `    They are stored as submitted, but will not appear in any category listing or count`
+    );
+    console.log(
+      `    towards postCount. Create the matching categories and run this command again, or fix`
+    );
+    console.log(`    the posts.`);
+  }
+
+  // Recompute against the slugs that exist, not against every value seen: an
+  // unmatched value has no category document to update.
+  const known = new Set(refs.map((ref) => ref.slug));
+  const recount = Array.from(touched).filter((slug) => known.has(slug));
+
+  for (const slug of recount) {
+    const count = await posts.countDocuments({ categories: slug, status: 'published' });
+    await categories.updateOne({ slug }, { $set: { postCount: count } });
+  }
+
+  if (recount.length > 0) {
+    console.log(`  ✓ Recomputed postCount for ${recount.length} categor${recount.length === 1 ? 'y' : 'ies'}`);
+  }
+}
 
 export async function migrate(): Promise<void> {
   console.log('');
@@ -24,6 +135,9 @@ export async function migrate(): Promise<void> {
   // document already has a storageKey value (see step-order note in the
   // task report).
   await media.dropIndex('r2Key_1').catch(() => {});
+
+  // 1.0.x → 1.1.0: category names stored in post.categories become slugs.
+  await migrateCategories();
 
   await ensureIndexes();
   console.log('  ✓ Indexes created');

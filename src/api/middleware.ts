@@ -2,8 +2,22 @@ import { NextResponse } from 'next/server';
 import { getEnvConfig } from '../lib/config';
 import type { ApiErrorResponse } from '../lib/types';
 
-export function jsonSuccess(data: unknown, meta?: Record<string, unknown>, status = 200) {
-  return NextResponse.json({ success: true, data, meta }, { status });
+/**
+ * `warnings` is for a request that succeeded but did something the caller
+ * probably did not intend — currently only category values that matched no
+ * category. It is a top-level field rather than a key on `meta` so that
+ * `meta`'s pagination shape stays exactly what it was for every existing
+ * consumer, and it is omitted entirely when there is nothing to say.
+ */
+export function jsonSuccess(
+  data: unknown,
+  meta?: Record<string, unknown>,
+  status = 200,
+  warnings?: string[]
+) {
+  const body: Record<string, unknown> = { success: true, data, meta };
+  if (warnings?.length) body.warnings = warnings;
+  return NextResponse.json(body, { status });
 }
 
 export function jsonError(code: string, message: string, status = 400): NextResponse<ApiErrorResponse> {

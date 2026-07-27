@@ -1,3 +1,5 @@
+import { categoryLabel, type CategoryRef } from '../lib/categories';
+
 interface BlogCardProps {
   post: {
     slug: string;
@@ -11,6 +13,18 @@ interface BlogCardProps {
   };
   layout?: 'vertical' | 'horizontal';
   basePath?: string;
+  /**
+   * The blog's categories, for turning the slugs in `post.categories` into
+   * human labels. Pass `listCategories()` straight through.
+   *
+   * Optional, and the card renders fine without it — a slug-shaped value is
+   * humanised (`ai-search-discovery` → "Ai Search Discovery") and anything
+   * else is shown verbatim. Pass it when you have it: only the catalogue can
+   * turn `ai-search-discovery` back into "AI Search & Discovery", and a badge
+   * showing a URL slug is exactly the regression that normalising
+   * `post.categories` to slugs would otherwise cause. See `lib/categories.ts`.
+   */
+  categories?: CategoryRef[];
   className?: string;
 }
 
@@ -18,6 +32,7 @@ export function BlogCard({
   post,
   layout = 'vertical',
   basePath = '/blog',
+  categories,
   className = '',
 }: BlogCardProps) {
   const date = post.publishedAt
@@ -45,7 +60,7 @@ export function BlogCard({
             <div className="nbp-card-categories">
               {post.categories.map((cat) => (
                 <span key={cat} className="nbp-card-category">
-                  {cat}
+                  {categoryLabel(cat, categories)}
                 </span>
               ))}
             </div>

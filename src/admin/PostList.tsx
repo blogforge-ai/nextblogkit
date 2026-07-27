@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useAdminApi, getBasePath, getAdminPath } from './hooks';
+import { categoryLabel, type CategoryRef } from '../lib/categories';
 
 interface Post {
   _id: string;
@@ -25,6 +26,9 @@ export function PostList() {
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  // `post.categories` holds slugs; this column showed them raw, which reads as
+  // "ai-search-discovery" in a table whose other columns are all human text.
+  const [allCategories, setAllCategories] = useState<CategoryRef[]>([]);
 
   const limit = 20;
 
@@ -48,6 +52,15 @@ export function PostList() {
   useEffect(() => {
     void loadPosts();
   }, [loadPosts]);
+
+  useEffect(() => {
+    // Best-effort: the list is perfectly usable with slugs in the category
+    // column, so a failure here must not block or blank the table.
+    api
+      .get('/categories')
+      .then((res) => setAllCategories(Array.isArray(res.data) ? res.data : []))
+      .catch(() => setAllCategories([]));
+  }, [api]);
 
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to archive this post?')) return;
@@ -200,7 +213,10 @@ export function PostList() {
                   <div className="nbp-post-slug">/{post.slug}</div>
                 </td>
                 <td>{statusBadge(post.status)}</td>
-                <td>{post.categories.join(', ') || '—'}</td>
+                <td>
+                  {post.categories.map((cat) => categoryLabel(cat, allCategories)).join(', ') ||
+                    '—'}
+                </td>
                 <td>{post.wordCount}</td>
                 <td>
                   {new Date(

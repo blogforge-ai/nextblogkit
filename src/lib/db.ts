@@ -16,6 +16,12 @@ import type {
 } from './types';
 import { generateSlug, ensureUniqueSlug } from './slug';
 import { calculateReadingTime, countWords, extractTextFromBlocks } from './reading-time';
+import {
+  resolveCategorySlugs,
+  unmatchedCategoryWarning,
+  type CategoryRef,
+  type ResolvedCategories,
+} from './categories';
 
 let client: MongoClient | null = null;
 let db: Db | null = null;
@@ -65,6 +71,72 @@ export async function ensureIndexes(): Promise<void> {
 // Posts
 // ============================================================
 
+/**
+ * Resolves submitted category values to the canonical slugs `post.categories`
+ * is defined to hold.
+ *
+ * Exported because the write path is not the only caller: the API route
+ * resolves the same values so it can return the unmatched ones to the client
+ * that sent them (a server-side `console.warn` is invisible to whoever is
+ * driving the API from another app). `createPost`/`updatePost` resolve again
+ * regardless — they are exported from the package root and a sync script or
+ * importer calls them without ever passing through the route handlers. The
+ * second pass is a no-op by construction: `resolveCategorySlugs` re-matches
+ * every canonical slug exactly.
+ */
+export async function resolvePostCategories(
+  values: readonly string[] | null | undefined
+): Promise<ResolvedCategories> {
+  if (!values || values.length === 0) return { categories: [], unmatched: [] };
+
+  const col = await getCollection('nbk_categories');
+  const refs = (await col
+    .find({}, { projection: { name: 1, slug: 1 } })
+    .toArray()) as unknown as CategoryRef[];
+
+  return resolveCategorySlugs(values, refs);
+}
+
+async function knownCategoryRefs(): Promise<CategoryRef[]> {
+  const col = await getCollection('nbk_categories');
+  return (await col
+    .find({}, { projection: { name: 1, slug: 1 } })
+    .toArray()) as unknown as CategoryRef[];
+}
+
+/** Normalises, and reports anything unresolvable on the server console. */
+async function normalizeCategoriesForWrite(
+  values: readonly string[] | null | undefined,
+  context: string
+): Promise<string[]> {
+  const { categories, unmatched } = await resolvePostCategories(values);
+  if (unmatched.length) {
+    console.warn(
+      `[blogpanel] ${context}: ${unmatchedCategoryWarning(unmatched, await knownCategoryRefs())}`
+    );
+  }
+  return categories;
+}
+
+/**
+ * Recomputes `postCount` for every slug given.
+ *
+ * Best-effort on purpose: `postCount` is a denormalised convenience, and a
+ * failure to refresh it must not fail — or roll back — the post write that
+ * already succeeded. `next-blogpanel migrate` recomputes every affected count
+ * from scratch, so a missed refresh is recoverable.
+ */
+async function refreshCategoryCounts(slugs: readonly string[]): Promise<void> {
+  const unique = Array.from(new Set(slugs.filter(Boolean)));
+  if (unique.length === 0) return;
+
+  try {
+    await Promise.all(unique.map((slug) => updateCategoryPostCount(slug)));
+  } catch (error) {
+    console.warn('[blogpanel] Failed to refresh category postCount:', error);
+  }
+}
+
 export async function createPost(input: CreatePostInput, defaultAuthor?: BlogPost['author']): Promise<BlogPost> {
   const col = await getCollection('nbk_posts');
 
@@ -80,6 +152,14 @@ export async function createPost(input: CreatePostInput, defaultAuthor?: BlogPos
   const excerpt =
     input.excerpt || contentText.slice(0, 160).replace(/\s+\S*$/, '') + '...';
 
+  // `categories` holds slugs — updateCategoryPostCount() counts on them and
+  // /blog/category/[slug] routes on them — so a submitted category *name* is
+  // resolved here rather than stored verbatim. See lib/categories.ts.
+  const categories = await normalizeCategoriesForWrite(
+    input.categories,
+    `createPost("${input.title}")`
+  );
+
   const now = new Date();
   const doc = {
     title: input.title,
@@ -89,7 +169,7 @@ export async function createPost(input: CreatePostInput, defaultAuthor?: BlogPos
     contentHTML: input.contentHTML || '',
     contentText,
     coverImage: input.coverImage,
-    categories: input.categories || [],
+    categories,
     tags: input.tags || [],
     author: input.author || defaultAuthor || { name: 'Admin' },
     seo: {
@@ -109,6 +189,7 @@ export async function createPost(input: CreatePostInput, defaultAuthor?: BlogPos
   };
 
   const result = await col.insertOne(doc);
+  await refreshCategoryCounts(categories);
   return { _id: result.insertedId, ...doc } as unknown as BlogPost;
 }
 
@@ -122,6 +203,15 @@ export async function updatePost(
   if (!existing) return null;
 
   const updates: Record<string, unknown> = { ...input, updatedAt: new Date() };
+
+  // Only when the update mentions categories: `UpdatePostSchema` is a partial,
+  // and an absent key must leave the stored value alone.
+  if (input.categories) {
+    updates.categories = await normalizeCategoriesForWrite(
+      input.categories,
+      `updatePost(${id})`
+    );
+  }
 
   if (input.slug && input.slug !== existing.slug) {
     updates.slug = await ensureUniqueSlug(input.slug, col, id);
@@ -156,15 +246,32 @@ export async function updatePost(
   }
 
   await col.updateOne({ _id: objectId }, { $set: updates });
+
+  // Both sides: a post that left a category changes that category's count too,
+  // and so does a status change, since only published posts are counted.
+  await refreshCategoryCounts([
+    ...((existing.categories as string[]) || []),
+    ...((updates.categories as string[]) || []),
+  ]);
+
   return (await col.findOne({ _id: objectId })) as unknown as BlogPost;
 }
 
 export async function deletePost(id: string): Promise<boolean> {
   const col = await getCollection('nbk_posts');
+  const objectId = new ObjectId(id);
+  const existing = await col.findOne({ _id: objectId });
   const result = await col.updateOne(
-    { _id: new ObjectId(id) },
+    { _id: objectId },
     { $set: { status: 'archived', updatedAt: new Date() } }
   );
+
+  // Archiving takes the post out of every published listing, so the counts
+  // that include it are now wrong.
+  if (result.modifiedCount > 0) {
+    await refreshCategoryCounts((existing?.categories as string[]) || []);
+  }
+
   return result.modifiedCount > 0;
 }
 
