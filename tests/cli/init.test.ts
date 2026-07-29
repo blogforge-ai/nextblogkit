@@ -104,3 +104,55 @@ describe('init — warns when the setup module cannot reach any file (Finding 1)
     expect(output).not.toContain('IMPORTANT');
   });
 });
+
+describe('init — scaffolds middleware.ts at the project root', () => {
+  let dir: string;
+
+  afterEach(() => {
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('writes middleware.ts wiring createBlogRedirectMiddleware at the configured api path', async () => {
+    dir = makeProject([]);
+
+    const output = await runInit(dir);
+
+    const middlewarePath = path.join(dir, 'middleware.ts');
+    expect(fs.existsSync(middlewarePath)).toBe(true);
+    const content = fs.readFileSync(middlewarePath, 'utf-8');
+    expect(content).toContain("import { createBlogRedirectMiddleware } from 'next-blogpanel/middleware';");
+    expect(content).toContain("createBlogRedirectMiddleware({ apiPath: '/api/blog' });");
+    expect(output).toContain('✓ middleware.ts');
+
+    // The matcher must survive the source file's string escaping into a
+    // regex path-to-regexp actually accepts at runtime — not just look
+    // plausible in the template literal.
+    const matcherMatch = content.match(/matcher: \['(.+)'\]/);
+    expect(matcherMatch).not.toBeNull();
+    expect(() => new RegExp(matcherMatch![1])).not.toThrow();
+  });
+
+  it('skips an existing middleware.ts rather than overwriting it', async () => {
+    dir = makeProject([]);
+    fs.writeFileSync(path.join(dir, 'middleware.ts'), '// hand-written middleware, do not touch\n');
+
+    const output = await runInit(dir);
+
+    const content = fs.readFileSync(path.join(dir, 'middleware.ts'), 'utf-8');
+    expect(content).toBe('// hand-written middleware, do not touch\n');
+    expect(output).toContain('⚠ Skipping middleware.ts (already exists)');
+    expect(output).not.toContain('✓ middleware.ts');
+  });
+
+  it('scaffolds the [slug] page with the resolveRedirect fallback for slug-change redirects', async () => {
+    dir = makeProject([]);
+
+    await runInit(dir);
+
+    const slugPagePath = path.join(dir, 'app', 'blog', '[slug]', 'page.tsx');
+    expect(fs.existsSync(slugPagePath)).toBe(true);
+    const content = fs.readFileSync(slugPagePath, 'utf-8');
+    expect(content).toContain('resolveRedirect');
+    expect(content).toContain("import { redirect } from 'next/navigation';");
+  });
+});

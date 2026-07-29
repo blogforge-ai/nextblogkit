@@ -138,6 +138,29 @@ export async function init(options: InitOptions) {
     }
   }
 
+  // middleware.ts must sit at the project root (or src/), not inside app/.
+  const middlewarePath = path.join(cwd, usesSrcDir ? 'src' : '', 'middleware.ts');
+  if (fs.existsSync(middlewarePath)) {
+    console.log('  ⚠ Skipping middleware.ts (already exists) — add createBlogRedirectMiddleware to it yourself; see docs/configuration.md.');
+  } else {
+    fs.writeFileSync(
+      middlewarePath,
+      `import { createBlogRedirectMiddleware } from 'next-blogpanel/middleware';
+
+const redirects = createBlogRedirectMiddleware({ apiPath: '${apiUrl}' });
+
+export default async function middleware(request: import('next/server').NextRequest) {
+  return redirects(request);
+}
+
+export const config = {
+  matcher: ['/((?!_next/|favicon.ico|.*\\\\.(?:png|jpg|jpeg|gif|webp|svg|ico|css|js|txt|xml)$).*)'],
+};
+`
+    );
+    console.log('  ✓ middleware.ts');
+  }
+
   // Create config file
   const configPath = path.join(cwd, 'next-blogpanel.config.ts');
   if (!fs.existsSync(configPath)) {

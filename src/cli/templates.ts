@@ -285,7 +285,8 @@ export default async function Blog({ searchParams }: Props) {
     {
       path: `${blogDir}/[slug]/page.tsx`,
       content: `import { AuthorCard, BreadcrumbNav, ShareButtons, ReadingProgressBar, BlogCard } from 'next-blogpanel/components';
-import { getPostBySlug, listPosts, listCategories, categoryLabel, generateMetaTags } from 'next-blogpanel/lib';
+import { getPostBySlug, listPosts, listCategories, categoryLabel, generateMetaTags, resolveRedirect } from 'next-blogpanel/lib';
+import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 
 interface Props {
@@ -311,6 +312,8 @@ export default async function BlogPost({ params }: Props) {
   const post = await getPostBySlug(slug);
 
   if (!post) {
+    const hit = await resolveRedirect(\`${blogUrl}/\${slug}\`);
+    if (hit) redirect(hit.to);
     return <div className="nbp-not-found">Post not found</div>;
   }
 
