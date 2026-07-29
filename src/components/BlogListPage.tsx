@@ -3,6 +3,7 @@ import { BlogCard } from './BlogCard';
 import { BlogSearch } from './BlogSearch';
 import { Pagination } from './Pagination';
 import { CategoryList } from './CategoryList';
+import { organizationNode, webSiteNode } from '../lib/jsonld';
 
 export interface BlogListSlots {
   header?: React.ReactNode;
@@ -32,6 +33,27 @@ interface BlogListPageProps {
   layout?: 'grid' | 'list' | 'magazine';
   basePath?: string;
   apiPath?: string;
+  /**
+   * Absolute origin of the site, e.g. `https://example.com` — the value of
+   * `BLOGPANEL_SITE_URL`. Passed as a prop rather than read internally, for
+   * the same reason `BlogPostPage` takes it as a prop: this file has no
+   * `'use client'` directive of its own, but it ships from the same
+   * `next-blogpanel/components` barrel as genuine client components, and
+   * `BLOGPANEL_*` variables are server-only — reading one here would break
+   * the moment this component renders from a client module graph.
+   *
+   * Used to build the `WebSite`/`Organization` JSON-LD entity nodes. Omitted,
+   * like `BlogPostPage`'s `isPartOf`, when not given — a bare `#website`
+   * fragment with no origin is not something another document can resolve.
+   */
+  siteUrl?: string;
+  /**
+   * Name of the publication, used for the `WebSite`/`Organization` nodes —
+   * the value of `BLOGPANEL_SITE_NAME`, passed as a prop for the same reason
+   * `siteUrl` is. Falls back to `DEFAULT_BLOG_NAME` ("Blog") when omitted,
+   * same as the nodes' own builders do.
+   */
+  siteName?: string;
   className?: string;
   slots?: BlogListSlots;
 }
@@ -49,13 +71,32 @@ export function BlogListPage({
   layout = 'grid',
   basePath = '/blog',
   apiPath = '/api/blog',
+  siteUrl = '',
+  siteName,
   className = '',
   slots,
 }: BlogListPageProps) {
   const totalPages = Math.ceil(total / postsPerPage);
 
+  // WebSite + Organization entity nodes. searchPath is basePath, not the site
+  // root: `BlogSearch` (rendered below) lives on this listing page, so that
+  // is where the SearchAction's urlTemplate actually resolves to. Omitted
+  // entirely when siteUrl is unknown, matching BlogPostPage's isPartOf/entity
+  // node omission — see the siteUrl prop doc above.
+  const entityNodes = siteUrl
+    ? [webSiteNode(siteName || '', siteUrl, basePath), organizationNode(siteName || '', siteUrl)]
+    : [];
+
   return (
     <>
+      {entityNodes.length > 0 && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({ '@context': 'https://schema.org', '@graph': entityNodes }),
+          }}
+        />
+      )}
       {slots?.header}
       <div className={`nbp-blog-list ${className}`}>
         <div className="nbp-blog-header">

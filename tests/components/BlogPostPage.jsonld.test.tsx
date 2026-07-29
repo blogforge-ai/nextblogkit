@@ -21,6 +21,7 @@ process.env.BLOGPANEL_API_KEY = 'test-api-key-that-is-at-least-32-characters-lon
 
 import { BlogPostPage } from '../../src/components/BlogPostPage';
 import { generateStructuredData } from '../../src/lib/seo';
+import { organizationNode, personNode } from '../../src/lib/jsonld';
 import { resetEnvCache } from '../../src/lib/config';
 import type { BlogPost } from '../../src/lib/types';
 
@@ -48,14 +49,21 @@ const post = {
   createdAt: new Date('2026-01-01T00:00:00Z'),
 } as unknown as BlogPost;
 
-function renderedBlogPostingLd(props: Record<string, unknown> = {}) {
+function renderedLdScripts(props: Record<string, unknown> = {}) {
   const { container } = render(
     <BlogPostPage post={post} basePath="/blog" siteUrl={SITE_URL} {...props} />
   );
-  const scripts = Array.from(
-    container.querySelectorAll('script[type="application/ld+json"]')
-  ).map((s) => JSON.parse(s.textContent || '{}'));
-  return scripts.find((s) => s['@type'] === 'BlogPosting');
+  return Array.from(container.querySelectorAll('script[type="application/ld+json"]')).map((s) =>
+    JSON.parse(s.textContent || '{}')
+  );
+}
+
+function renderedBlogPostingLd(props: Record<string, unknown> = {}) {
+  return renderedLdScripts(props).find((s) => s['@type'] === 'BlogPosting');
+}
+
+function renderedEntityGraph(props: Record<string, unknown> = {}) {
+  return renderedLdScripts(props).find((s) => Array.isArray(s['@graph']));
 }
 
 beforeEach(() => withEnv(SITE_URL));
@@ -141,5 +149,31 @@ describe('the two JSON-LD paths must not drift', () => {
 
     const fromComponent = renderedBlogPostingLd({ basePath: '/articles' })!.isPartOf;
     expect(fromComponent.name).toBe(generateStructuredData(post).isPartOf!.name);
+  });
+});
+
+describe('BlogPostPage — entity graph (Organization + Person)', () => {
+  it('emits an Organization node whose @id the rendered output contains', () => {
+    const graph = renderedEntityGraph({ siteName: SITE_NAME });
+    expect(graph).toBeDefined();
+    expect(JSON.stringify(graph)).toContain('#organization');
+    expect(graph!['@graph']).toContainEqual(organizationNode(SITE_NAME, SITE_URL));
+  });
+
+  it('emits a Person node for the post author whose @id the rendered output contains', () => {
+    const graph = renderedEntityGraph({ siteName: SITE_NAME });
+    expect(JSON.stringify(graph)).toContain('#person-author');
+    expect(graph!['@graph']).toContainEqual(personNode(post.author, SITE_URL));
+  });
+
+  it('omits the entity graph script when no siteUrl is passed', () => {
+    expect(renderedEntityGraph({ siteUrl: '' })).toBeUndefined();
+  });
+
+  it('references the same Organization/Person @ids that generateStructuredData() emits', () => {
+    const graph = renderedEntityGraph({ siteName: SITE_NAME })!['@graph'];
+    const ld = generateStructuredData(post);
+    expect(ld.publisher['@id']).toBe(graph.find((n: { '@type': string }) => n['@type'] === 'Organization')['@id']);
+    expect(ld.author['@id']).toBe(graph.find((n: { '@type': string }) => n['@type'] === 'Person')['@id']);
   });
 });

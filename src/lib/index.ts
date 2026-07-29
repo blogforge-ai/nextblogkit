@@ -19,8 +19,8 @@ export {
   invalidCategoryValuesWarning,
 } from './categories';
 export type { CategoryRef, ResolvedCategories, CategoryFieldValues } from './categories';
-export { blogNode } from './jsonld';
-export type { BlogNode } from './jsonld';
+export { blogNode, organizationNode, personNode, webSiteNode } from './jsonld';
+export type { BlogNode, OrganizationNode, PersonNode, WebSiteNode } from './jsonld';
 export {
   R2StorageProvider,
   GridFSStorageProvider,
@@ -39,7 +39,13 @@ export { absoluteUrl, isAbsoluteUrl } from './url';
 export { generateSlug, ensureUniqueSlug } from './slug';
 export { calculateReadingTime, countWords, extractTextFromHTML, extractTextFromBlocks } from './reading-time';
 export { searchPosts } from './search';
-export { generateMetaTags, generateStructuredData, generateFAQStructuredData, generateBreadcrumbs } from './seo';
+export {
+  generateMetaTags,
+  generateStructuredData,
+  generateFAQStructuredData,
+  generateBreadcrumbs,
+  articleEntityNodes,
+} from './seo';
 export { calculateSEOScore } from './seo-scorer';
 export { generateSitemap } from './sitemap';
 export { generateRSSFeed } from './rss';

@@ -1,7 +1,14 @@
 import type { BlogPost } from './types';
 import { getEnvConfig, getConfig } from './config';
 import { absoluteUrl } from './url';
-import { blogNode, type BlogNode } from './jsonld';
+import {
+  blogNode,
+  organizationNode,
+  personNode,
+  type BlogNode,
+  type OrganizationNode,
+  type PersonNode,
+} from './jsonld';
 
 export interface MetaTags {
   title: string;
@@ -92,15 +99,20 @@ export interface ArticleStructuredData {
   image?: string;
   datePublished?: string;
   dateModified: string;
-  author: {
-    '@type': string;
-    name: string;
-    url?: string;
-  };
-  publisher: {
-    '@type': string;
-    name: string;
-  };
+  /**
+   * A reference to the post's `Person` node — `{ '@id': … }`, not an
+   * embedded copy. The same author writing multiple posts otherwise gets a
+   * distinct, disconnected `Person` per `BlogPosting`; a shared `@id` is what
+   * lets a consumer merge them into one entity. Built by `personNode()`
+   * (`./jsonld`), the same helper `articleEntityNodes()` below uses, so the
+   * reference always resolves to a node this package actually emits.
+   */
+  author: { '@id': string };
+  /**
+   * A reference to the site's `Organization` node — see `author` above for
+   * why a reference rather than an embedded `{ '@type': 'Organization', name }`.
+   */
+  publisher: { '@id': string };
   mainEntityOfPage: {
     '@type': string;
     '@id': string;
@@ -138,15 +150,8 @@ export function generateStructuredData(post: BlogPost): ArticleStructuredData {
     ),
     datePublished: post.publishedAt?.toISOString(),
     dateModified: post.updatedAt.toISOString(),
-    author: {
-      '@type': 'Person',
-      name: post.author.name,
-      url: post.author.url,
-    },
-    publisher: {
-      '@type': 'Organization',
-      name: env.BLOGPANEL_SITE_NAME,
-    },
+    author: { '@id': personNode(post.author, env.BLOGPANEL_SITE_URL)['@id'] },
+    publisher: { '@id': organizationNode(env.BLOGPANEL_SITE_NAME, env.BLOGPANEL_SITE_URL)['@id'] },
     mainEntityOfPage: {
       '@type': 'WebPage',
       '@id': postUrl,
@@ -159,6 +164,26 @@ export function generateStructuredData(post: BlogPost): ArticleStructuredData {
     wordCount: post.wordCount,
     articleSection: post.categories[0],
   };
+}
+
+/**
+ * The `Organization` and `Person` nodes `generateStructuredData()`'s
+ * `author`/`publisher` reference for this post, in one call — so a consumer
+ * emitting `generateStructuredData()`'s output on their own page can add the
+ * two nodes it points at without re-deriving the same `@id`s by hand.
+ *
+ * `BlogPostPage` does not call this: it can't import anything that reads
+ * `getEnvConfig()`/`getConfig()` (see the `siteUrl` prop doc on that
+ * component), so it builds the same nodes directly from `organizationNode()`/
+ * `personNode()` in `./jsonld` instead. This helper exists for the
+ * `generateStructuredData()` consumer, not the packaged component.
+ */
+export function articleEntityNodes(
+  post: BlogPost,
+  siteName: string,
+  siteUrl: string
+): [OrganizationNode, PersonNode] {
+  return [organizationNode(siteName, siteUrl), personNode(post.author, siteUrl)];
 }
 
 export interface FAQStructuredData {

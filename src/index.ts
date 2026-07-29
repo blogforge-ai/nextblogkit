@@ -65,7 +65,13 @@ export { calculateReadingTime, countWords, extractTextFromHTML, extractTextFromB
 export { searchPosts } from './lib/search';
 
 // SEO
-export { generateMetaTags, generateStructuredData, generateFAQStructuredData, generateBreadcrumbs } from './lib/seo';
+export {
+  generateMetaTags,
+  generateStructuredData,
+  generateFAQStructuredData,
+  generateBreadcrumbs,
+  articleEntityNodes,
+} from './lib/seo';
 export { calculateSEOScore } from './lib/seo-scorer';
 export { generateSitemap } from './lib/sitemap';
 export { generateRSSFeed } from './lib/rss';
@@ -101,9 +107,9 @@ export {
 } from './lib/categories';
 export type { CategoryRef, ResolvedCategories, CategoryFieldValues } from './lib/categories';
 
-// JSON-LD node builders shared by lib/seo.ts and BlogPostPage
-export { blogNode } from './lib/jsonld';
-export type { BlogNode } from './lib/jsonld';
+// JSON-LD node builders shared by lib/seo.ts and BlogPostPage/BlogListPage
+export { blogNode, organizationNode, personNode, webSiteNode } from './lib/jsonld';
+export type { BlogNode, OrganizationNode, PersonNode, WebSiteNode } from './lib/jsonld';
 
 // Editor
 export { renderBlocksToHTML, extractHeadings, extractFAQItems } from './editor/renderer';

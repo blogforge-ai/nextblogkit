@@ -6,7 +6,7 @@ import { ReadingProgressBar } from './ReadingProgressBar';
 import { BreadcrumbNav } from './BreadcrumbNav';
 import { BlogCard } from './BlogCard';
 import { absoluteUrl } from '../lib/url';
-import { blogNode } from '../lib/jsonld';
+import { blogNode, organizationNode, personNode } from '../lib/jsonld';
 import { categoryLabel, type CategoryRef } from '../lib/categories';
 
 export interface BlogPostSlots {
@@ -136,6 +136,25 @@ export function BlogPostPage({
   // identifier shared with another document.
   const isPartOf = blogNode(basePath, siteUrl, siteName);
 
+  // Organization + Person nodes for the entity graph, referenced by their
+  // `@id` from nowhere in *this* component's own `blogPostingLd` (its
+  // `author` stays the embedded shape below, unchanged) — they exist so a
+  // consumer who merges this page's JSON-LD with `generateStructuredData()`'s
+  // output (which does reference these same `@id`s, see lib/seo.ts) resolves
+  // to one node per author/publisher instead of two disconnected ones.
+  // Cannot call `articleEntityNodes()` from lib/seo.ts here: that module reads
+  // `getEnvConfig()`, which is exactly what the `siteUrl` prop doc above says
+  // this component must not do. `organizationNode()`/`personNode()` live in
+  // `./jsonld`, which is free of that dependency, same as `blogNode` above.
+  // Omitted, like `isPartOf`, when `siteUrl` is unknown — a bare `#organization`
+  // fragment with no origin is not something another document can resolve.
+  const entityNodes = siteUrl
+    ? [
+        organizationNode(siteName || '', siteUrl),
+        personNode(post.author?.name ? post.author : { name: 'Unknown' }, siteUrl),
+      ]
+    : [];
+
   // Build JSON-LD structured data
   const blogPostingLd = {
     '@context': 'https://schema.org',
@@ -198,6 +217,14 @@ export function BlogPostPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(blogPostingLd) }}
       />
+      {entityNodes.length > 0 && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({ '@context': 'https://schema.org', '@graph': entityNodes }),
+          }}
+        />
+      )}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd) }}
