@@ -640,6 +640,10 @@ export default function AdminAudit() {
       content: `export { GET } from 'next-blogpanel/api/indexnow-txt';\n`,
     },
     {
+      path: `${apiDir}/og/[slug]/route.ts`,
+      content: `export { GET } from 'next-blogpanel/api/og-image';\n`,
+    },
+    {
       path: `robots.txt/route.ts`,
       content: `export { GET } from 'next-blogpanel/api/robots-txt';\n`,
     },

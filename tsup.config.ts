@@ -34,6 +34,7 @@ export default defineConfig([
       'api/robots-txt': 'src/api/robots-txt.ts',
       'api/llms-txt': 'src/api/llms-txt.ts',
       'api/indexnow-txt': 'src/api/indexnow-txt.ts',
+      'api/og-image': 'src/api/og-image.ts',
       middleware: 'src/redirect-middleware.ts',
     },
     format: ['esm', 'cjs'],
@@ -43,6 +44,11 @@ export default defineConfig([
     external: ['react', 'react-dom', 'next', 'sharp', 'mongodb'],
     splitting: true,
     treeshake: true,
+    // `renderOgCard` (src/lib/og-image.ts) needs `__dirname` under ESM to
+    // locate the bundled font relative to the built file — see the note
+    // there. `shims: true` only needs to run once per build; it belongs on
+    // this, the first config object, not on every one.
+    shims: true,
   },
   {
     entry: {

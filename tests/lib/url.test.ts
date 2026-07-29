@@ -163,6 +163,15 @@ describe('social and structured-data images are absolute', () => {
     expect(meta.openGraph.images[0].url).toBe('https://media.example.com/media/x.webp');
   });
 
+  it('falls back to the generated OG card when a post has neither seo.ogImage nor a cover image', () => {
+    // Explicit override → cover image → generated card (spec §4). This is
+    // the third link in that chain: with nothing else set, every post still
+    // gets an og:image, served by the /og/[slug] route from Task 8.
+    const meta = generateMetaTags(post({ coverImage: undefined } as never));
+    expect(meta.openGraph.images[0].url).toBe('https://site.test/api/blog/og/a-post');
+    expect(meta.twitter.images[0]).toBe('https://site.test/api/blog/og/a-post');
+  });
+
   it('prefixes the RSS <enclosure> URL, and drops the element without a site URL', async () => {
     const posts = await getCollection('nbk_posts');
     await posts.deleteMany({});

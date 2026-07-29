@@ -38,13 +38,11 @@ export function generateMetaTags(post: BlogPost): MetaTags {
   const description = post.seo?.metaDescription || post.excerpt;
   const canonical = post.seo?.canonicalUrl || postUrl;
 
-  // og:image and twitter:image must be absolute — crawlers fetch them out of
-  // band, with no document to resolve a relative path against. The GridFS
-  // default stores root-relative URLs (`/api/blog/media/file/…`), so without
-  // this every social preview on a default install would break silently;
-  // R2's already-absolute URLs pass through untouched.
+  // Explicit override → cover image → generated card. Every post now always
+  // has an og:image when BLOGPANEL_SITE_URL is set; the generated-card URL is
+  // root-relative like GridFS media URLs, absolutised the same way.
   const ogImage = absoluteUrl(
-    post.seo?.ogImage || post.coverImage?.url,
+    post.seo?.ogImage || post.coverImage?.url || `${config.apiPath}/og/${post.slug}`,
     env.BLOGPANEL_SITE_URL,
     'the og:image/twitter:image for a post'
   );
