@@ -33,6 +33,7 @@ export default defineConfig([
       'api/rss': 'src/api/rss.ts',
       'api/robots-txt': 'src/api/robots-txt.ts',
       'api/llms-txt': 'src/api/llms-txt.ts',
+      'api/indexnow-txt': 'src/api/indexnow-txt.ts',
       middleware: 'src/redirect-middleware.ts',
     },
     format: ['esm', 'cjs'],

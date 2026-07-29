@@ -252,6 +252,21 @@ export async function migrate(): Promise<void> {
     console.log(`  ✓ Backfilled ${unroled} API token(s) to role 'admin'`);
   }
 
+  // 1.2.x → 1.3.0: IndexNow key, generated once and never rotated by default.
+  // Guarded like everything here: a key that exists is somebody's key — the
+  // published key file and any search-engine verification depend on it.
+  const settingsCol = db.collection('nbk_settings');
+  const existingSettings = await settingsCol.findOne({ _id: 'global' } as never);
+  if (!existingSettings?.indexNowKey) {
+    const { generateIndexNowKey } = await import('../lib/indexnow');
+    await settingsCol.updateOne(
+      { _id: 'global' } as never,
+      { $set: { indexNowKey: generateIndexNowKey() } },
+      { upsert: true }
+    );
+    console.log('  ✓ Generated IndexNow key');
+  }
+
   // 1.1.x → 1.2.0: the audit trail's retention window, as a TTL index on
   // `at`. Read from BLOGPANEL_AUDIT_RETENTION_DAYS — the environment, not
   // `next-blogpanel.config.ts`, because this process cannot read that file

@@ -59,5 +59,6 @@ export {
   resolveRedirect,
 } from './redirects';
 export type { CreateRedirectResult } from './redirects';
+export { INDEXNOW_ENDPOINT, generateIndexNowKey, pingForSlugs } from './indexnow';
 
 export type * from './types';

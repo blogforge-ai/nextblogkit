@@ -13,6 +13,7 @@ import { CreatePostSchema, UpdatePostSchema, type PostStatus, type AuditAction }
 import { canEditPost } from '../lib/permissions';
 import { recordAudit, toAuditPrincipal } from '../lib/audit';
 import { createRedirect } from '../lib/redirects';
+import { pingForSlugs } from '../lib/indexnow';
 import { getConfig } from '../lib/config';
 import {
   jsonSuccess,
@@ -128,6 +129,12 @@ export async function POST(request: Request) {
     // client-supplied one (an impersonation attempt) never reaches here.
     const post = await createPost(parsed.data, undefined, auth.principal);
 
+    // Best-effort, fire-and-forget: a search engine being unreachable must
+    // never fail or delay this response. See lib/indexnow.ts.
+    if (post.status === 'published') {
+      void pingForSlugs([post.slug]);
+    }
+
     await recordAudit({
       principal: toAuditPrincipal(auth.principal),
       action: 'posts:create',
@@ -208,6 +215,24 @@ export async function PUT(request: Request) {
       if (!result.ok) console.warn(`[blogpanel] auto-redirect not created: ${result.message}`);
     }
 
+    // IndexNow: best-effort, fire-and-forget ping for whichever URL(s) a
+    // search engine's index may now disagree with. Three independent
+    // transitions off `existing` (pre-update) and `post` (post-update),
+    // collected into one Set so a request that matches more than one
+    // transition still pings each URL once.
+    const slugsToPing = new Set<string>();
+    if (existing.status !== 'published' && post.status === 'published') {
+      slugsToPing.add(post.slug);
+    }
+    if (existing.status === 'published' && post.status === 'published' && existing.slug !== post.slug) {
+      slugsToPing.add(existing.slug);
+      slugsToPing.add(post.slug);
+    }
+    if (existing.status === 'published' && post.status !== 'published') {
+      slugsToPing.add(existing.slug);
+    }
+    void pingForSlugs([...slugsToPing]);
+
     await recordAudit({
       principal: toAuditPrincipal(auth.principal),
       action: auditedAction,
@@ -239,6 +264,13 @@ export async function DELETE(request: Request) {
     const existing = await getPostById(id);
     const deleted = await deletePost(id);
     if (!deleted) return jsonError('NOT_FOUND', 'Post not found', 404);
+
+    // Best-effort, fire-and-forget: the removed URL may still be indexed
+    // elsewhere, so IndexNow is told regardless of whether this is a soft or
+    // hard delete.
+    if (existing?.status === 'published') {
+      void pingForSlugs([existing.slug]);
+    }
 
     await recordAudit({
       principal: toAuditPrincipal(auth.principal),

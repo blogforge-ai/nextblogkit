@@ -218,3 +218,49 @@ describe('migrate — audit trail TTL index', () => {
     expect(indexes.find((i) => i.key?.at === 1)).toBeUndefined();
   });
 });
+
+/**
+ * 1.2.x → 1.3.0: the IndexNow key. Generated once, guarded the same way as
+ * everything else here — a key that already exists is somebody's key, and the
+ * published key file plus any search-engine verification depend on it staying
+ * put.
+ */
+describe('migrate — IndexNow key', () => {
+  beforeEach(async () => {
+    const db = await getDb();
+    await db.collection('nbk_settings').deleteMany({});
+  });
+
+  it('generates a key when none exists', async () => {
+    await migrate();
+
+    const db = await getDb();
+    const settings = await db.collection('nbk_settings').findOne({ _id: 'global' } as never);
+    expect(settings?.indexNowKey).toMatch(/^[a-f0-9]{32,}$/);
+  });
+
+  it('running migrate() twice yields one stable key', async () => {
+    await migrate();
+    const db = await getDb();
+    const first = (await db.collection('nbk_settings').findOne({ _id: 'global' } as never))?.indexNowKey;
+
+    await migrate();
+    const second = (await db.collection('nbk_settings').findOne({ _id: 'global' } as never))?.indexNowKey;
+
+    expect(second).toBe(first);
+  });
+
+  it('never overwrites a key that already exists', async () => {
+    const db = await getDb();
+    await db.collection('nbk_settings').updateOne(
+      { _id: 'global' } as never,
+      { $set: { indexNowKey: 'existing-key-untouched' } },
+      { upsert: true }
+    );
+
+    await migrate();
+
+    const settings = await db.collection('nbk_settings').findOne({ _id: 'global' } as never);
+    expect(settings?.indexNowKey).toBe('existing-key-untouched');
+  });
+});
