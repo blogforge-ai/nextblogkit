@@ -2,6 +2,7 @@ export { BlogEditor, type BlogEditorProps } from './Editor';
 export { renderBlocksToHTML, extractHeadings, extractFAQItems } from './renderer';
 export { Callout } from './extensions/callout';
 export { FAQ, FAQItem, FAQQuestion, FAQAnswer } from './extensions/faq';
+export { HowTo, HowToTitle, HowToStep } from './extensions/how-to';
 export { TableOfContents } from './extensions/toc';
 export { ImageUpload } from './extensions/image-upload';
 export { CodeBlockEnhanced, SUPPORTED_LANGUAGES } from './extensions/code-block';

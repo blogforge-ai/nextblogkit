@@ -1,4 +1,4 @@
-import type { BlogPost } from './types';
+import type { BlogPost, BlockContent } from './types';
 import { getEnvConfig, getConfig } from './config';
 import { absoluteUrl } from './url';
 import {
@@ -214,6 +214,59 @@ export function generateFAQStructuredData(
         '@type': 'Answer',
         text: item.answer,
       },
+    })),
+  };
+}
+
+export interface HowToStructuredData {
+  '@context': string;
+  '@type': string;
+  name: string;
+  step: {
+    '@type': string;
+    position: number;
+    text: string;
+  }[];
+}
+
+function howToTextContent(node: BlockContent): string {
+  if (node.text) return node.text;
+  if (!node.content) return '';
+  return node.content.map(howToTextContent).join('');
+}
+
+function findFirstHowTo(content: BlockContent[]): BlockContent | null {
+  for (const node of content) {
+    if (node.type === 'howTo') return node;
+    if (node.content) {
+      const found = findFirstHowTo(node.content);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * Mirrors `generateFAQStructuredData`'s contract (null when the block is
+ * absent) but, unlike it, walks the post's own TipTap content rather than
+ * taking pre-extracted items — there is no `extractHowToItems()` counterpart
+ * to `extractFAQItems()` in `editor/renderer.ts`, so the walk lives here.
+ */
+export function generateHowToStructuredData(post: BlogPost): HowToStructuredData | null {
+  const howTo = findFirstHowTo(post.content || []);
+  if (!howTo || !howTo.content) return null;
+
+  const title = howTo.content.find((c) => c.type === 'howToTitle');
+  const steps = howTo.content.filter((c) => c.type === 'howToStep');
+
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'HowTo',
+    name: title ? howToTextContent(title) : '',
+    step: steps.map((s, i) => ({
+      '@type': 'HowToStep',
+      position: i + 1,
+      text: howToTextContent(s),
     })),
   };
 }

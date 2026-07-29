@@ -99,6 +99,13 @@ function renderNode(node: BlockContent): string {
     case 'faqAnswer':
       return `<div itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer"><div itemprop="text">${renderChildren(node)}</div></div>`;
 
+    case 'howTo':
+      return `<div class="nbp-howto" itemscope itemtype="https://schema.org/HowTo">${renderChildren(node)}</div>`;
+    case 'howToTitle':
+      return `<h3 itemprop="name">${renderInline(node)}</h3>`;
+    case 'howToStep':
+      return `<div class="nbp-howto-step" itemprop="step" itemscope itemtype="https://schema.org/HowToStep"><div itemprop="text">${renderChildren(node)}</div></div>`;
+
     case 'tableOfContents':
       return '<div data-toc="true" class="nbp-toc"></div>';
 

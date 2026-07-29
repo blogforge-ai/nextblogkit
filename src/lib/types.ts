@@ -57,6 +57,7 @@ export const BlockTypeSchema = z.enum([
   'callout',
   'tableOfContents',
   'faq',
+  'howTo',
   'html',
 ]);
 

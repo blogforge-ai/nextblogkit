@@ -24,6 +24,14 @@ function renderBlock(node: BlockContent): string {
       const a = node.content?.find((c) => c.type === 'faqAnswer');
       return `**Q: ${q ? inline(q) : ''}**\n\nA: ${a ? (a.content || []).map(renderBlock).join('\n\n') : ''}`;
     }
+    case 'howTo': {
+      const title = node.content?.find((c) => c.type === 'howToTitle');
+      const steps = (node.content || []).filter((c) => c.type === 'howToStep');
+      return [
+        title ? `### ${inline(title)}` : '',
+        ...steps.map((s, i) => `${i + 1}. ${(s.content || []).map(renderBlock).join(' ')}`),
+      ].filter(Boolean).join('\n');
+    }
     case 'tableOfContents': case 'embed': case 'html': return '';
     default:
       // Unknown block: never throw, never lose the words. Render children if

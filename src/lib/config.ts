@@ -163,6 +163,7 @@ const defaultConfig: BlogPanelConfig = {
       'callout',
       'tableOfContents',
       'faq',
+      'howTo',
       'html',
     ],
     maxImageSize: DEFAULT_MAX_IMAGE_SIZE,   // stored result ceiling — compression target

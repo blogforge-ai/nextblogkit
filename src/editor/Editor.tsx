@@ -18,6 +18,7 @@ import TableHeader from '@tiptap/extension-table-header';
 import { ImageUpload } from './extensions/image-upload';
 import { Callout } from './extensions/callout';
 import { FAQ, FAQItem, FAQQuestion, FAQAnswer } from './extensions/faq';
+import { HowTo, HowToTitle, HowToStep } from './extensions/how-to';
 import { TableOfContents } from './extensions/toc';
 import { CodeBlockEnhanced } from './extensions/code-block';
 import { SlashCommand, defaultSlashCommands, type SlashCommandState, type SlashCommandItem } from './extensions/slash-command';
@@ -153,6 +154,9 @@ export function BlogEditor({
       FAQItem,
       FAQQuestion,
       FAQAnswer,
+      HowTo,
+      HowToTitle,
+      HowToStep,
       TableOfContents,
       SlashCommand.configure({
         commands: slashCommands,

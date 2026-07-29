@@ -57,6 +57,19 @@ describe('renderBlocksToMarkdown', () => {
     expect(md).toContain('A: Yes, very.');
   });
 
+  it('renders howTo blocks as a titled ordered list', () => {
+    const md = renderBlocksToMarkdown(doc([{
+      type: 'howTo', content: [
+        { type: 'howToTitle', content: [text('How to boil an egg')] },
+        { type: 'howToStep', content: [para('Boil water.')] },
+        { type: 'howToStep', content: [para('Add the egg.')] },
+      ],
+    }]));
+    expect(md).toContain('### How to boil an egg');
+    expect(md).toContain('1. Boil water.');
+    expect(md).toContain('2. Add the egg.');
+  });
+
   it('never throws on unknown blocks — falls back to their text content', () => {
     const md = renderBlocksToMarkdown(doc([
       { type: 'someFutureBlock', content: [para('still readable')] },

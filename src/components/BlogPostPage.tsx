@@ -6,6 +6,7 @@ import { ReadingProgressBar } from './ReadingProgressBar';
 import { BreadcrumbNav } from './BreadcrumbNav';
 import { BlogCard } from './BlogCard';
 import { absoluteUrl } from '../lib/url';
+import { generateHowToStructuredData } from '../lib/seo';
 import { blogNode, organizationNode, personNode } from '../lib/jsonld';
 import { categoryLabel, type CategoryRef } from '../lib/categories';
 
@@ -218,6 +219,13 @@ export function BlogPostPage({
     })),
   } : null;
 
+  // HowTo structured data, built from the post's own TipTap content (unlike
+  // faqLd above, there is no HTML-regex extraction step to mirror here — see
+  // generateHowToStructuredData in lib/seo.ts). null when the post has no
+  // `howTo` block, or no `content` at all (e.g. a page that only passes
+  // contentHTML), same "absent -> no script tag" contract as faqLd.
+  const howToLd = generateHowToStructuredData(post);
+
   return (
     <>
       <script
@@ -240,6 +248,12 @@ export function BlogPostPage({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(faqLd) }}
+        />
+      )}
+      {howToLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(howToLd) }}
         />
       )}
       {slots?.header}

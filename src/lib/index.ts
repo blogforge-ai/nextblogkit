@@ -43,6 +43,7 @@ export {
   generateMetaTags,
   generateStructuredData,
   generateFAQStructuredData,
+  generateHowToStructuredData,
   generateBreadcrumbs,
   articleEntityNodes,
 } from './seo';

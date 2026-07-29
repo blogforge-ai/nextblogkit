@@ -100,6 +100,12 @@ export const defaultSlashCommands: SlashCommandItem[] = [
     command: (editor) => editor.chain().focus().insertFAQ().run(),
   },
   {
+    title: 'How-To',
+    description: 'Add a step-by-step how-to guide',
+    icon: '📝',
+    command: (editor) => editor.chain().focus().insertHowTo().run(),
+  },
+  {
     title: 'Table of Contents',
     description: 'Auto-generated from headings',
     icon: '≡',
