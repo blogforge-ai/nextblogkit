@@ -136,24 +136,26 @@ export function BlogPostPage({
   // identifier shared with another document.
   const isPartOf = blogNode(basePath, siteUrl, siteName);
 
-  // Organization + Person nodes for the entity graph, referenced by their
-  // `@id` from nowhere in *this* component's own `blogPostingLd` (its
-  // `author` stays the embedded shape below, unchanged) — they exist so a
-  // consumer who merges this page's JSON-LD with `generateStructuredData()`'s
-  // output (which does reference these same `@id`s, see lib/seo.ts) resolves
-  // to one node per author/publisher instead of two disconnected ones.
+  // Organization + Person nodes for the entity graph. `blogPostingLd.author`
+  // below is built as a `{ '@id': … }` reference into `authorNode`, not a
+  // second, disconnected copy — JSON-LD consumers (including Google) merge
+  // nodes by `@id` equality, not by a matching `name` string, so shipping both
+  // an embedded `{'@type':'Person', name}` here and a separate Person node
+  // with an `@id` on the same page would be exactly the "many islands"
+  // problem entity `@id`s exist to eliminate.
   // Cannot call `articleEntityNodes()` from lib/seo.ts here: that module reads
   // `getEnvConfig()`, which is exactly what the `siteUrl` prop doc above says
   // this component must not do. `organizationNode()`/`personNode()` live in
   // `./jsonld`, which is free of that dependency, same as `blogNode` above.
-  // Omitted, like `isPartOf`, when `siteUrl` is unknown — a bare `#organization`
-  // fragment with no origin is not something another document can resolve.
-  const entityNodes = siteUrl
-    ? [
-        organizationNode(siteName || '', siteUrl),
-        personNode(post.author?.name ? post.author : { name: 'Unknown' }, siteUrl),
-      ]
-    : [];
+  // Both undefined, like `isPartOf`, when `siteUrl` is unknown — a bare
+  // `#organization`/`#person-…` fragment with no origin is not something
+  // another document can resolve, and a reference to a Person node that
+  // isn't even on the page would be worse than the embedded fallback below.
+  const orgNode = siteUrl ? organizationNode(siteName || '', siteUrl) : undefined;
+  const authorNode = siteUrl
+    ? personNode(post.author?.name ? post.author : { name: 'Unknown' }, siteUrl)
+    : undefined;
+  const entityNodes = orgNode && authorNode ? [orgNode, authorNode] : [];
 
   // Build JSON-LD structured data
   const blogPostingLd = {
@@ -164,11 +166,16 @@ export function BlogPostPage({
     image: ldImage,
     datePublished: post.publishedAt || undefined,
     dateModified: post.updatedAt || post.publishedAt || undefined,
-    author: {
-      '@type': 'Person',
-      name: post.author?.name || 'Unknown',
-      ...(post.author?.url ? { url: post.author.url } : {}),
-    },
+    // Reference into the Person node above (`authorNode`) when siteUrl makes
+    // one available on the page; otherwise the embedded copy, since a
+    // reference to a node that isn't rendered anywhere would dangle.
+    author: authorNode
+      ? { '@id': authorNode['@id'] }
+      : {
+          '@type': 'Person',
+          name: post.author?.name || 'Unknown',
+          ...(post.author?.url ? { url: post.author.url } : {}),
+        },
     mainEntityOfPage: { '@type': 'WebPage', '@id': ldUrl(postUrl) },
     ...(isPartOf ? { isPartOf } : {}),
     ...(post.wordCount ? { wordCount: post.wordCount } : {}),

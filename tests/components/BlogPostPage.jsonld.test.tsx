@@ -176,4 +176,22 @@ describe('BlogPostPage — entity graph (Organization + Person)', () => {
     expect(ld.publisher['@id']).toBe(graph.find((n: { '@type': string }) => n['@type'] === 'Organization')['@id']);
     expect(ld.author['@id']).toBe(graph.find((n: { '@type': string }) => n['@type'] === 'Person')['@id']);
   });
+
+  it('BlogPosting.author is an @id reference into the Person node, not a second embedded copy, when siteUrl is present', () => {
+    // Fix round 1: JSON-LD consumers (including Google) merge nodes by @id
+    // equality only — a matching `name` string is not a graph link. Shipping
+    // an embedded {'@type':'Person', name} here *and* a separate Person node
+    // with an @id in the sibling script would be two disconnected
+    // representations of the same author on one page.
+    const ld = renderedBlogPostingLd({ siteName: SITE_NAME })!;
+    const person = personNode(post.author, SITE_URL);
+    expect(ld.author).toEqual({ '@id': person['@id'] });
+    expect(ld.author).not.toHaveProperty('name');
+    expect(ld.author).not.toHaveProperty('@type');
+  });
+
+  it('BlogPosting.author stays the embedded copy when siteUrl is absent — no Person node exists on the page to reference', () => {
+    const ld = renderedBlogPostingLd({ siteUrl: '' })!;
+    expect(ld.author).toEqual({ '@type': 'Person', name: post.author.name });
+  });
 });
