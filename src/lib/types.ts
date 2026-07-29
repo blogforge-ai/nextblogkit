@@ -654,3 +654,23 @@ export interface AuditListQuery {
   principalId?: string;
   resourceType?: AuditEntry['resource']['type'];
 }
+
+// ============================================================
+// Redirects
+// ============================================================
+
+export interface Redirect {
+  _id: ObjectId;
+  from: string; // normalized path, unique
+  to: string; // normalized path or absolute URL
+  statusCode: 301 | 302;
+  source: 'slug-change' | 'manual';
+  createdBy: string;
+  createdAt: Date;
+}
+
+export const CreateRedirectSchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  statusCode: z.union([z.literal(301), z.literal(302)]).default(301),
+});

@@ -51,5 +51,13 @@ export type { ProcessedImage } from './image';
 export { recordAudit, listAudit, toAuditPrincipal } from './audit';
 export { can, canEditPost } from './permissions';
 export type { Role, Principal, Action } from './permissions';
+export {
+  normalizeRedirectPath,
+  createRedirect,
+  listRedirects,
+  deleteRedirect,
+  resolveRedirect,
+} from './redirects';
+export type { CreateRedirectResult } from './redirects';
 
 export type * from './types';

@@ -69,6 +69,9 @@ export async function ensureIndexes(): Promise<void> {
   const tokens = database.collection('nbk_api_tokens');
   await tokens.createIndex({ tokenHash: 1 }, { unique: true });
   await tokens.createIndex({ createdAt: -1 });
+
+  const redirects = database.collection('nbk_redirects');
+  await redirects.createIndex({ from: 1 }, { unique: true });
 }
 
 // ============================================================
