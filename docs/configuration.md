@@ -115,7 +115,7 @@ Leading and trailing slashes are normalised, so `articles`, `/articles` and `/ar
 
 | Key | Default | Notes |
 |---|---|---|
-| `blocks` | all 15 block types | `paragraph`, `heading`, `image`, `codeBlock`, `blockquote`, `bulletList`, `orderedList`, `taskList`, `table`, `embed`, `horizontalRule`, `callout`, `tableOfContents`, `faq`, `html` |
+| `blocks` | all 16 block types | `paragraph`, `heading`, `image`, `codeBlock`, `blockquote`, `bulletList`, `orderedList`, `taskList`, `table`, `embed`, `horizontalRule`, `callout`, `tableOfContents`, `faq`, `howTo`, `html` |
 | `maxImageSize` | `2 * 1024 * 1024` | **Ceiling on the stored result.** Enforced by compression, never by rejection. |
 | `maxUploadSize` | `10 * 1024 * 1024` | **Ceiling on the raw upload.** Enforced by rejection, before the file is buffered. |
 | `imageFormats` | `['jpg','jpeg','png','gif','webp','svg']` | |
@@ -158,6 +158,75 @@ All default to `true`: `search`, `relatedPosts`, `readingProgress`, `tableOfCont
 ### `hooks`
 
 Optional async callbacks: `beforePublish(post)`, `afterPublish(post)`, `beforeDelete(post)`, `onMediaUpload(media)`.
+
+## Crawlers & AI
+
+Five fields new in 1.3.0 control the AEO surface — `llms.txt`, `robots.txt`, generated OG cards and IndexNow. Unlike everything above, **these are not `next-blogpanel.config.ts` keys.** They live on the **Settings** document in MongoDB (`nbk_settings`), the same place `postsPerPage` and `commentSystem` already live, and are edited the same way: Settings → **Crawlers & AI** in the admin panel, or `PUT /api/blog/settings` (see [api.md](api.md#settings)). All five are optional; an install that never touches any of them gets every default below.
+
+| Field | Type | Default | What it does |
+|---|---|---|---|
+| `crawlerPolicy` | `Record<string, 'allow' \| 'block'>` | `{}` | Per-bot overrides for the AI crawlers in `KNOWN_AI_CRAWLERS` (`GPTBot`, `ClaudeBot`, `Claude-User`, `PerplexityBot`, `Google-Extended`, `CCBot`, `Bytespider`, `Amazonbot`, `meta-externalagent`). Stores only overrides, keyed by user agent — an absent key means *allow*. Read by `/robots.txt`; a new bot added to `KNOWN_AI_CRAWLERS` later changes no data already stored. |
+| `llmsSummary` | `string` (≤ 500 chars) | — | The blockquote summary at the top of `llms.txt`. Falls back to a generated one-liner naming the site when unset. |
+| `ogBackground` | hex color `#rrggbb` | `#0f172a` | Background of the generated OG card at `/api/blog/og/[slug]`. |
+| `ogAccent` | hex color `#rrggbb` | `#2563eb` | Accent stripe and site-name color on the generated OG card. |
+| `indexNowEnabled` | boolean | `true` | `false` turns every IndexNow trigger (publish, slug change, unpublish, delete) into a no-op — see [api.md](api.md#indexnow). |
+
+**AI crawlers are welcome by default** — the deliberate stance this release takes. `crawlerPolicy` starts empty, and stays empty until you explicitly block a bot; nothing needs to be turned on for ChatGPT, Claude, Perplexity or any other AI answer engine to be able to read your posts. Blocking one is a `select` away in Settings → Crawlers & AI.
+
+### IndexNow key
+
+A sixth field, `indexNowKey`, lives on the same settings document, but does not belong on the table above: it is not something you set. It is absent from the schema `PUT /api/blog/settings` validates, so sending it does nothing, and the admin Settings page never displays it (there is nothing to show — see [api.md](api.md#settings)). `next-blogpanel migrate` is the only thing that ever writes it, generating a fresh key the first time it finds none:
+
+```bash
+npx next-blogpanel migrate
+```
+
+**Running `migrate` again never overwrites an existing key.** This is the same guard philosophy as [audit retention](#audit-retention)'s refusal to let a default silently replace a window someone chose, applied to a simpler case: a key that already exists is somebody's key — search engines that already indexed it as this site's `keyLocation` depend on it staying the same, so `migrate` only ever *creates* a missing one, never regenerates one that's already there.
+
+## Redirects and `middleware.ts`
+
+`init` scaffolds `middleware.ts` at your project root (`src/middleware.ts` if you use a `src/app` layout) — the one new scaffolded file that does not live inside `app/`, because that is where Next.js requires middleware to be:
+
+```typescript
+import { createBlogRedirectMiddleware } from 'next-blogpanel/middleware';
+
+const redirects = createBlogRedirectMiddleware({ apiPath: '/api/blog' });
+
+export default async function middleware(request: import('next/server').NextRequest) {
+  return redirects(request);
+}
+
+export const config = {
+  matcher: ['/((?!_next/|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico|css|js|txt|xml)$).*)'],
+};
+```
+
+**What it does.** Resolves *manual* redirects — the ones created from the Redirects admin page or `POST /api/blog/redirects` — for paths outside the blog. A slug-change redirect inside `/blog/[slug]` is already handled, more cheaply and without middleware, by the scaffolded blog catch-all page checking MongoDB directly; this middleware is what makes a manual redirect work anywhere else on the site. The Edge runtime it runs in cannot load the MongoDB driver, so instead it fetches the public redirect manifest (`GET {apiPath}/redirects`, unauthenticated, `ETag`-revalidated — see [api.md](api.md#redirects)) and keeps the parsed map in memory for 60 seconds per instance: one network round trip per instance per minute, a plain map lookup on every other request. If a manifest fetch fails — a cold start, a slow instance, a transient network blip — the middleware fails *open*: it keeps whatever map it already had (or an empty one, on the very first request) and passes the request through unredirected rather than risk taking the whole site down over a redirect table.
+
+**The matcher** excludes `_next/`, `favicon.ico`, and common static-asset extensions (`png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `ico`, `css`, `js`, `txt`, `xml`), so none of that cost is paid on asset requests. Narrow it further for routes of your own that redirects never need to touch — anything excluded here skips the manifest lookup entirely for that request.
+
+**A pre-existing `middleware.ts` is never overwritten.** If `init` finds one already in place, it is skipped, exactly like every other file `init` finds already there (see [What `init` scaffolds](#what-init-scaffolds)) — logged as:
+
+```
+⚠ Skipping middleware.ts (already exists) — add createBlogRedirectMiddleware to it yourself; see docs/configuration.md.
+```
+
+Wire it in by hand alongside whatever your middleware already does — `createBlogRedirectMiddleware` returns `undefined` when nothing matched, so falling through to your own logic is a plain `if`:
+
+```typescript
+import { createBlogRedirectMiddleware } from 'next-blogpanel/middleware';
+import type { NextRequest } from 'next/server';
+
+const blogRedirects = createBlogRedirectMiddleware({ apiPath: '/api/blog' });
+
+export default async function middleware(request: NextRequest) {
+  const redirected = await blogRedirects(request);
+  if (redirected) return redirected;
+  return yourExistingMiddlewareLogic(request);
+}
+```
+
+`createBlogRedirectMiddleware(opts)` takes `apiPath` (required — must match the API prefix you scaffolded with) and an optional `ttlMs` (default `60000`) if you want the manifest refreshed more or less often than once a minute.
 
 ## Audit retention
 
@@ -273,6 +342,9 @@ With the default paths:
 ```
 app/
 ├── next-blogpanel.setup.ts         # installs next-blogpanel.config.ts at runtime
+├── robots.txt/route.ts             # AI-crawler-aware crawl rules
+├── llms.txt/route.ts               # llms.txt convention summary of published posts
+├── llms-full.txt/route.ts          # every published post's full body, as markdown
 ├── blog/
 │   ├── layout.tsx                  # imports next-blogpanel/styles/blog.css
 │   ├── page.tsx                    # list, search, categories, pagination
@@ -286,6 +358,7 @@ app/
 │   ├── [id]/edit/page.tsx          # PostEditor with postId
 │   ├── media/page.tsx              # MediaLibrary
 │   ├── categories/page.tsx         # CategoryManager
+│   ├── redirects/page.tsx          # RedirectManager
 │   ├── settings/page.tsx           # SettingsPage
 │   └── audit/page.tsx              # AuditLog
 └── api/blog/
@@ -296,12 +369,15 @@ app/
     ├── settings/route.ts
     ├── tokens/route.ts
     ├── audit/route.ts
+    ├── redirects/route.ts
     ├── sitemap.xml/route.ts
-    └── rss.xml/route.ts
+    ├── rss.xml/route.ts
+    ├── indexnow.txt/route.ts       # serves the IndexNow keyLocation file
+    └── og/[slug]/route.ts          # generated Open Graph card
 ```
 
-Plus `next-blogpanel.config.ts` and `.env.local.example` at the project root.
+Plus `next-blogpanel.config.ts`, `.env.local.example` and `middleware.ts` at the project root — the last of those sits outside `app/` entirely and has its own section: see [Redirects and `middleware.ts`](#redirects-and-middlewarets).
 
-Every API route file is a one-line re-export plus the setup import, and the admin pages are near enough. The blog pages are full source built from atomic components, so they are the ones to edit when you want a different layout. Nothing is overwritten: if a file already exists, `init` logs `⚠ Skipping <path> (already exists)` and moves on.
+Every API route file is a one-line re-export plus the setup import, and the admin pages are near enough. The blog pages are full source built from atomic components, so they are the ones to edit when you want a different layout. Nothing is overwritten: if a file already exists, `init` logs `⚠ Skipping <path> (already exists)` and moves on — `middleware.ts` and `robots.txt/route.ts` included, the two most likely to already exist in a project that predates this package.
 
 Keep the `import '…/next-blogpanel.setup';` line when you edit a scaffolded file — see [Getting the config to the server](#getting-the-config-to-the-server) for what it does.

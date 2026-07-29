@@ -53,12 +53,13 @@ Every generated token has a role: `admin`, `editor` or `author`. The master key 
 | `settings:write` | ✓ | ✗ | ✗ |
 | `tokens:write` | ✓ | ✗ | ✗ |
 | `audit:read` | ✓ | ✗ | ✗ |
+| `redirects:write` | ✓ | ✓ | ✗ |
 
 This is the exact `GRANTS` table in `src/lib/permissions.ts` — the single source of truth. An action absent from a role's row is refused for that role; there is no implicit fallback. In short:
 
 - **`admin`** — everything.
-- **`editor`** — everything except settings, tokens and the audit log. Can create, update, delete and publish any post, own or not.
-- **`author`** — can create posts, upload media, and publish (see the note on `posts:publish` below). Cannot delete anything, cannot touch categories, media belonging to others, settings, tokens or the audit log. Can only *update* posts they own — see Ownership below.
+- **`editor`** — everything except settings, tokens and the audit log. Can create, update, delete and publish any post, own or not, and can create and delete redirects.
+- **`author`** — can create posts, upload media, and publish (see the note on `posts:publish` below). Cannot delete anything, cannot touch categories, media belonging to others, settings, tokens, the audit log or redirects. Can only *update* posts they own — see Ownership below.
 
 `posts:publish` is not gated by a separate endpoint — there is no `PATCH /posts/:id/publish` route. Publishing a post means setting `status: "published"` through `POST /posts` (gated on `posts:create`) or `PUT /posts?id=` (gated on `posts:update:any`, with the ownership fallback below for authors). The grant exists so a future dedicated publish action has somewhere to plug in without a matrix change.
 
@@ -303,9 +304,11 @@ See [storage.md](storage.md) for what happens between accepting a file and stori
 | GET | `/api/blog/settings` | Read. Requires auth — this is also what the admin panel uses to validate a key at login. |
 | PUT | `/api/blog/settings` | Update |
 
-Fields: `postsPerPage`, `defaultAuthor`, `defaultOgImage`, `commentSystem` (`none` \| `giscus` \| `disqus`), `commentConfig`, `customCSS`, `analytics.gaId`, `analytics.plausibleDomain`.
+Fields: `postsPerPage`, `defaultAuthor`, `defaultOgImage`, `commentSystem` (`none` \| `giscus` \| `disqus`), `commentConfig`, `customCSS`, `analytics.gaId`, `analytics.plausibleDomain`, plus the five **Crawlers & AI** fields new in 1.3.0 — `crawlerPolicy`, `llmsSummary`, `ogBackground`, `ogAccent`, `indexNowEnabled` — see [configuration.md](configuration.md#crawlers--ai) for what each does and its default.
 
 `GET` only requires a valid credential, of any role — it is also what the admin panel uses to validate a key at login. `PUT` requires `settings:write` (`admin` or the master key).
+
+**`indexNowKey` cannot be set here.** It is a field on the stored settings document — `GET` returns it like any other, to whoever is authenticated to read settings at all — but it is not in `BlogSettingsSchema`, so `PUT` silently ignores it if you send it: not in what the schema validates, and not in what `updateSettings` is ever called with as a result. `next-blogpanel migrate` is the only thing that ever writes it, and the admin Settings page never reads or displays it. See [configuration.md](configuration.md#indexnow-key).
 
 ## Tokens
 
@@ -349,13 +352,106 @@ An entry looks like:
 | `action` | Written when |
 |---|---|
 | `posts:update:own` | An `author` updated a post they own. This is not a grantable permission and does not appear in the roles table — an author reaches `PUT /posts` through the ownership check (`canEditPost`), never through `posts:update:any`, which `author` is explicitly denied. |
-| everything else | Identical to the permission the request was gated on: `posts:create`, `posts:update:any`, `posts:delete`, `categories:write`, `media:upload`, `media:delete`, `settings:write`, `tokens:write`. |
+| everything else | Identical to the permission the request was gated on: `posts:create`, `posts:update:any`, `posts:delete`, `categories:write`, `media:upload`, `media:delete`, `settings:write`, `tokens:write`, `redirects:write`. |
 
 Recording an author's edit as `posts:update:any` would put an action against a principal the permission matrix refuses it, and an admin reading the trail would reasonably conclude the matrix had been bypassed. If you filter or alert on `action`, treat it as a superset of the permission names — `import type { AuditAction } from 'next-blogpanel'` — not as `Action`.
 
 **Writing an audit entry is best-effort.** If the write itself fails — the database is briefly unreachable, for instance — the mutation it is logging still succeeds; the failure is logged to the server console, not surfaced to the caller. A successful `POST /posts` is never turned into a `500` because the audit trail couldn't be updated.
 
 **Entries expire.** How long they are kept is the `BLOGPANEL_AUDIT_RETENTION_DAYS` environment variable (default 90 days; `0` keeps everything forever), applied as a MongoDB TTL index by `next-blogpanel migrate`. It is an environment variable and *not* a key in `next-blogpanel.config.ts`, because `migrate` runs as its own process and cannot read that file — see [configuration.md](configuration.md#audit-retention).
+
+## Redirects
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/blog/redirects` | List — public manifest, or the full record set once authenticated |
+| POST | `/api/blog/redirects` | Create — `{ from, to, statusCode? }`. Requires `redirects:write` |
+| DELETE | `/api/blog/redirects?id=<id>` | Delete. Requires `redirects:write` |
+
+### `GET` behaves differently authenticated vs not
+
+`GET` takes no credential at all, but the shape of what it returns depends on whether one was sent:
+
+- **No `Authorization` header** — the **public manifest**: `{ "redirects": [{ "from", "to", "statusCode" }] }`, carrying only what a redirect layer needs to act on. This is what the scaffolded `middleware.ts` fetches (see [configuration.md](configuration.md#redirects-and-middlewarets)) — the edge runtime cannot run the MongoDB driver, so this route is how it learns about redirects at all. It is `ETag`'d and cached for 60 seconds (`Cache-Control: public, max-age=60, s-maxage=60`); a matching `If-None-Match` returns `304`. Publishing this is not a new disclosure: a redirect mapping is already discoverable by following it.
+- **A valid `Authorization` header** — the **full record set**, in the usual `{ success, data }` envelope, one object per redirect with `_id`, `from`, `to`, `statusCode`, `source` (`slug-change` \| `manual`), `createdBy` and `createdAt`. This is what the admin `RedirectManager` reads (see [components.md](components.md#redirectmanager)).
+- **An `Authorization` header that fails to authenticate** — refused with the normal `403`, *not* silently downgraded to the public manifest. A bad Bearer token gets an error, never a quieter version of a good one.
+
+### Hygiene rules
+
+`POST` enforces three rules server-side, refusing with a `400` and a `code` your integration can match on when a request would violate one:
+
+1. **No self-redirects.** `from === to` is refused as `SELF_REDIRECT` — it would loop forever.
+2. **No chains.** Creating `B → C` rewrites any existing `A → B` to `A → C` directly, rather than leaving a `A → B → C` hop for a client to follow twice.
+3. **No loops.** Creating `X → Y` deletes any existing `Y → X` — renaming a slug back to what it was cleanly undoes the redirect that renaming it away created.
+4. **No shadowing.** Creating a redirect whose `from` is the URL of a currently-published post is refused as `SHADOWS_LIVE_POST`. A redirect can never hide real content; unpublish the post or choose another path.
+
+Same `from` twice: the latest `POST` wins, keyed by a unique index on `from`.
+
+### Auto-redirect on a published slug change
+
+Changing the `slug` of a **published** post (`PUT /posts?id=`) creates `old → new` as a side effect of the save — a `301`, `source: "slug-change"`, attributed to whoever made the edit. You do not call `POST /redirects` yourself for this case; it happens automatically so an inbound link to the old URL never breaks. A slug change on a **draft** post creates nothing — nothing was ever public at the old URL to protect. In the admin **Redirects** page these auto-created rows are visibly labeled `slug change`, distinct from a manually-created one.
+
+## Crawler surface
+
+Five public, unauthenticated routes exist to make every published post as visible as possible to search engines and AI answer engines. All five follow the same rule: **they degrade, never `500`.** A route whose data can't be read still returns a well-formed (if empty or default) response, with the problem logged via `console.warn` — a crawler-facing endpoint returning `500` reads to a crawler as "site broken," which is a worse outcome than an empty file.
+
+| Route | Serves | Notes |
+|---|---|---|
+| `GET /robots.txt` | Crawl rules | `text/plain`, 1-hour cache |
+| `GET /llms.txt` | An `llms.txt`-convention summary of published posts | `text/plain`, 5-minute cache |
+| `GET /llms-full.txt` | The full body of every published post, as markdown | `text/plain`, 5-minute cache |
+| `GET /api/blog/og/[slug]` | A generated 1200×630 Open Graph card, PNG | Public, long immutable cache |
+| `GET /api/blog/indexnow.txt` | The site's IndexNow key | `text/plain`, 1-day cache |
+
+`robots.txt`, `llms.txt` and `llms-full.txt` are scaffolded at your site root (`app/robots.txt/route.ts`, etc.), not under `apiPath` — the other two are scaffolded under it, same as every other API route.
+
+### `llms.txt` and `llms-full.txt`
+
+Both follow the [llmstxt.org](https://llmstxt.org) convention: `llms.txt` is a short index (site name, a one- or two-sentence summary, then one Markdown link per post with its meta description or excerpt); `llms-full.txt` is the full corpus — every eligible post's title as an H1, a metadata line (URL, ISO publish date, author), and its body rendered as clean Markdown.
+
+**Eligibility is the same for both files:** `status === "published"` and not `seo.noIndex`. Drafts, scheduled posts, archived posts and `noIndex` posts never appear in either file. Posts are ordered newest-first, with no cap in v1 — a blog large enough for that to matter can get a cap added later without a breaking change.
+
+The summary line at the top of `llms.txt` comes from the `llmsSummary` Settings field (see [configuration.md](configuration.md#crawlers--ai)), falling back to a generated line naming the site if you haven't set one.
+
+The Markdown body in `llms-full.txt` is rendered from the same block tree the HTML renderer uses — paragraphs, headings, lists, code, quotes, tables, callouts, FAQ, and HowTo blocks all have a Markdown form (FAQ blocks render as `**Q:** / **A:**` pairs, HowTo as an ordered list under its title). A block that fails to render, or a post whose Markdown comes out empty, falls back to the post's plain text for that post with a `console.warn` — it is never dropped from the file silently, and one post's bad content never fails the whole file.
+
+### `robots.txt`
+
+`User-agent: *` gets `Disallow:` stanzas for the admin path and the API path, but **with `Allow:` carve-outs first** for `{apiPath}/og/` and `{apiPath}/media/file/` — a blanket API disallow would otherwise newly block the very crawlers (social-card fetchers, image bots) that need to load `og:image` and inline media. A `Sitemap:` line is appended when `BLOGPANEL_SITE_URL` is set.
+
+**AI crawlers are welcome by default.** No stanza is emitted for a bot the owner hasn't touched — absence of a block *is* the permission. Only a bot explicitly set to "Block" in Settings → Crawlers & AI (see [configuration.md](configuration.md#crawlers--ai)) gets its own `User-agent: <bot> / Disallow: /` stanza. The known bots (`GPTBot`, `ClaudeBot`, `Claude-User`, `PerplexityBot`, `Google-Extended`, `CCBot`, `Bytespider`, `Amazonbot`, `meta-externalagent`) live in one exported constant, `KNOWN_AI_CRAWLERS`, so adding a new one later is a one-line change that touches no stored settings — the settings object only ever stores overrides, keyed by user agent, and an absent key still means "allow."
+
+### `GET /api/blog/og/[slug]`
+
+Generates a branded 1200×630 PNG for a post the first time anyone asks for it — the site name, the post title (word-wrapped), author and date, over a background/accent pair from Settings (`ogBackground`/`ogAccent`, defaulting to `#0f172a`/`#2563eb`). Returns `404` for a slug that doesn't exist or isn't published. The rendered PNG is cached in a dedicated `nbk_og_cache` collection (not the media library) keyed by a hash of the title, author and both colors — editing the title, author or either color regenerates the card on the next request; an unrelated field edit does not. If rendering fails for any reason, the route falls back to `settings.defaultOgImage` if one is configured, otherwise a `404` — never a `500`.
+
+This is also the fallback of last resort in the `og:image` chain `generateMetaTags` builds: `seo.ogImage` (explicit) → the post's cover image → this generated card. Every published post ends up with *some* `og:image`.
+
+**Deployment note:** the renderer draws SVG text through `sharp`/`libvips`, which resolves fonts via fontconfig — something serverless Linux images don't reliably ship. The package bundles its own OFL-licensed font and points fontconfig at it before the first render, but this is environment-dependent by nature and is this release's single highest-risk piece of infrastructure. **Before relying on this in production, run `pnpm vitest run tests/lib/og-image.test.ts` on your actual deploy target's platform/image** (not just your dev machine) as a smoke check — it renders a real card and asserts a non-empty, correctly-sized PNG. If it fails on your host, see the note in `src/lib/og-image.ts`: the renderer's internals are meant to swap to [Satori](https://github.com/vercel/satori) behind the same `renderOgCard` function signature without anything above it changing.
+
+### `GET /api/blog/indexnow.txt`
+
+Serves the site's IndexNow key as plain text — see [IndexNow](#indexnow) below for what it's for. Returns `404` if `next-blogpanel migrate` hasn't generated a key yet.
+
+## IndexNow
+
+[IndexNow](https://www.indexnow.org) is a small protocol that lets a site push "this URL changed" notifications to participating search engines instead of waiting to be re-crawled. This package pings it automatically — you will not see this machinery unless you go looking for it.
+
+**Triggers**, wired into the existing `POST`/`PUT`/`DELETE /posts` handlers as fire-and-forget calls (`void pingForSlugs(...)`) so a search engine being slow or unreachable never delays or fails the request that triggered it:
+
+| Transition | URL(s) pinged |
+|---|---|
+| Draft/scheduled → published | The post's URL |
+| Slug change on a published post | Both the old and the new URL |
+| Published → unpublished/archived, or deleted | The post's (former) URL, so the engine re-crawls and finds the redirect or the `404` |
+
+**Google is not pinged, on purpose.** Google ignores IndexNow entirely — it isn't a partner in the protocol — and its own Indexing API is restricted to job-posting and broadcast-event content, neither of which applies here. Google instead learns about changes from the sitemap `<lastmod>` this package already emits at `/api/blog/sitemap.xml`; nothing further is needed for it.
+
+**Best-effort by design** — the same philosophy as audit-trail writes: a 3-second timeout, and any failure (timeout, network error, non-2xx) is caught and logged with `console.warn`, never surfaced to the API caller. A publish always succeeds and returns promptly whether or not `api.indexnow.org` is reachable.
+
+**Off switch:** the `indexNowEnabled` Settings field, default `true`. Turn it off in Settings → Crawlers & AI, or `PUT /settings` with `{ "indexNowEnabled": false }`, and every trigger above becomes a no-op.
+
+**The key** (`settings.indexNowKey`) is generated once by `next-blogpanel migrate` and never rotated automatically — see [configuration.md](configuration.md#indexnow-key). It cannot be set through `PUT /settings`: the field is absent from `BlogSettingsSchema`, so a client that sends `indexNowKey` in the request body has it silently stripped by validation before anything is written, the same way any other field the schema doesn't recognise would be. It never appears in the admin UI either — there is nothing to configure here beyond the on/off switch.
 
 ## Known limitations
 
@@ -395,7 +491,8 @@ import { createPost, updatePost, deletePost, getPostBySlug, getPostById, listPos
 import { createCategory, updateCategory, deleteCategory, listCategories, getCategoryBySlug } from 'next-blogpanel';
 import { resolveCategorySlugs, resolvePostCategories, categoryLabel, humanizeSlug, normalizeCategoryKey, unmatchedCategoryWarning } from 'next-blogpanel';
 import type { CategoryRef, ResolvedCategories } from 'next-blogpanel';
-import { blogNode, type BlogNode } from 'next-blogpanel';
+import { blogNode, organizationNode, personNode, webSiteNode } from 'next-blogpanel';
+import type { BlogNode, OrganizationNode, PersonNode, WebSiteNode } from 'next-blogpanel';
 import { createMedia, deleteMedia, listMedia, getSettings, updateSettings } from 'next-blogpanel';
 import { generateSlug, ensureUniqueSlug, searchPosts } from 'next-blogpanel';
 import { processImage, ImageTooLargeError, absoluteUrl, isAbsoluteUrl } from 'next-blogpanel';
@@ -404,7 +501,7 @@ import { registerStorageProvider, unregisterStorageProvider, listStorageProvider
 import { StorageProviderNotRegisteredError, BUILT_IN_PROVIDER_NAMES, generateKey } from 'next-blogpanel';
 import type { StorageProvider, MediaUploadResult, StorageObject, ProcessedImage, BlogPanelUserConfig } from 'next-blogpanel';
 import { calculateReadingTime, countWords, extractTextFromHTML, extractTextFromBlocks } from 'next-blogpanel';
-import { generateMetaTags, generateStructuredData, generateFAQStructuredData, generateBreadcrumbs } from 'next-blogpanel';
+import { generateMetaTags, generateStructuredData, generateFAQStructuredData, generateHowToStructuredData, generateBreadcrumbs, articleEntityNodes } from 'next-blogpanel';
 import { calculateSEOScore, generateSitemap, generateRSSFeed } from 'next-blogpanel';
 import { renderBlocksToHTML, extractHeadings, extractFAQItems } from 'next-blogpanel';
 import type { BlogPost, Category, Media, BlogPanelConfig, ApiResponse, SEOScore } from 'next-blogpanel';
@@ -424,6 +521,12 @@ import { listCategories, getCategoryBySlug, generateMetaTags, calculateSEOScore 
 import { categoryLabel, resolveCategorySlugs, resolvePostCategories } from 'next-blogpanel/lib';
 import { can as canLib, canEditPost as canEditPostLib } from 'next-blogpanel/lib';
 import type { Role as RoleLib, Principal as PrincipalLib, Action as ActionLib } from 'next-blogpanel/lib';
+import { KNOWN_AI_CRAWLERS, generateRobotsTxt } from 'next-blogpanel/lib';
+import { generateLlmsTxt, generateLlmsFullTxt, eligibleForLlms } from 'next-blogpanel/lib';
+import type { LlmsOptions } from 'next-blogpanel/lib';
+import { normalizeRedirectPath, createRedirect, listRedirects, deleteRedirect, resolveRedirect } from 'next-blogpanel/lib';
+import type { CreateRedirectResult } from 'next-blogpanel/lib';
+import { INDEXNOW_ENDPOINT, generateIndexNowKey, pingForSlugs } from 'next-blogpanel/lib';
 
 // Blog components (client)
 import { BlogListPage, BlogPostPage, BlogCard, BlogSearch } from 'next-blogpanel/components';
@@ -431,12 +534,16 @@ import type { BlogListSlots, BlogPostSlots } from 'next-blogpanel/components';
 
 // Admin panel (client)
 import { AdminLayout, Dashboard, PostList, PostEditor } from 'next-blogpanel/admin';
-import { MediaLibrary, CategoryManager, SettingsPage, SEOPanel, AuditLog } from 'next-blogpanel/admin';
+import { MediaLibrary, CategoryManager, SettingsPage, SEOPanel, AuditLog, RedirectManager } from 'next-blogpanel/admin';
 import { useAdminApi, setApiBase, getApiBase, setBasePath, getBasePath, setAdminPath, getAdminPath } from 'next-blogpanel/admin';
 
 // Editor (client)
 import { BlogEditor, type BlogEditorProps } from 'next-blogpanel/editor';
 import { SlashCommand, defaultSlashCommands, SUPPORTED_LANGUAGES } from 'next-blogpanel/editor';
+import { FAQ, FAQItem, FAQQuestion, FAQAnswer, HowTo, HowToTitle, HowToStep } from 'next-blogpanel/editor';
+
+// Redirect resolution for paths outside the blog — see docs/configuration.md#redirects-and-middlewarets
+import { createBlogRedirectMiddleware } from 'next-blogpanel/middleware';
 
 // Route handlers — re-export from your route.ts files
 export { GET, POST, PUT, DELETE } from 'next-blogpanel/api/posts';
@@ -446,8 +553,13 @@ export { GET, POST, PUT, DELETE } from 'next-blogpanel/api/categories';
 export { GET } from 'next-blogpanel/api/audit';
 export { GET, PUT } from 'next-blogpanel/api/settings';
 export { GET, POST, DELETE } from 'next-blogpanel/api/tokens';
+export { GET, POST, DELETE } from 'next-blogpanel/api/redirects';
 export { GET } from 'next-blogpanel/api/sitemap';
 export { GET } from 'next-blogpanel/api/rss';
+export { GET } from 'next-blogpanel/api/robots-txt';
+export { GET, GET_FULL } from 'next-blogpanel/api/llms-txt';
+export { GET } from 'next-blogpanel/api/indexnow-txt';
+export { GET } from 'next-blogpanel/api/og-image';
 
 // Styles
 import 'next-blogpanel/styles/blog.css';
@@ -519,6 +631,52 @@ Every post that existed before 1.2.0 has no `ownerId`, and there is no automatic
 
 In 1.1.x, only the master key (`BLOGPANEL_API_KEY`) could create, list or delete API tokens. In 1.2.0, any token with the `admin` role can too — see [Tokens](#tokens). If you don't want a given token to be able to mint or revoke other tokens, give it `editor` or `author` instead of `admin`.
 
+## Upgrading to 1.3.0
+
+1.3.0 adds the AEO surface described throughout this document — `llms.txt`/`llms-full.txt`, `robots.txt`, IndexNow, redirects, generated OG cards, and AEO checks in the scorer. None of it changes the behaviour of an existing route, and every piece degrades to simply not being there without its scaffolded file — so an upgrade that only bumps the package version breaks nothing. It repeats one exact shape of the 1.2.0 Audit Log gotcha above, in one place, and is otherwise opt-in.
+
+### Add the Redirects page and route (same trap as Audit Log in 1.2.0)
+
+`AdminLayout`'s sidebar now renders a **Redirects** nav item unconditionally, exactly like **Audit Log** did in 1.2.0 — and exactly like that case, the page it links to and the API route behind it are `init` scaffolding, not part of the package. An install that upgrades the package without re-scaffolding gets a nav link straight to a Next.js **404**.
+
+Create both files by hand (adjust the `../` depth for a `src/app/` layout, same as every other scaffolded file):
+
+`app/admin/blog/redirects/page.tsx`
+
+```tsx
+import '../../../next-blogpanel.setup';
+import { RedirectManager } from 'next-blogpanel/admin';
+
+export default function AdminRedirects() {
+  return <RedirectManager />;
+}
+```
+
+`app/api/blog/redirects/route.ts`
+
+```typescript
+import '../../../next-blogpanel.setup';
+export { GET, POST, DELETE } from 'next-blogpanel/api/redirects';
+```
+
+Or re-run the scaffolder with the same paths you originally used — it skips every file that already exists and writes only what is missing:
+
+```bash
+npx next-blogpanel init --blog-path /blog --admin-path /admin/blog --api-path /api/blog
+```
+
+### The rest of the AEO surface is opt-in, not nav-linked
+
+Nothing links to `/robots.txt`, `/llms.txt`, `/llms-full.txt`, `{apiPath}/og/[slug]`, `{apiPath}/indexnow.txt` or `middleware.ts` from anywhere the admin panel renders, so skipping them does not produce a 404 trap the way the Redirects page does — they simply don't exist until you add them, the same "not present" degrade every other scaffolded file follows (see [What `init` scaffolds](configuration.md#what-init-scaffolds)). Re-running `init` as above adds all of them at once, alongside `middleware.ts` at the project root (see [configuration.md](configuration.md#redirects-and-middlewarets)).
+
+### Run the migration once more
+
+```bash
+npx next-blogpanel migrate
+```
+
+Generates the IndexNow key the first time it finds none (see [configuration.md](configuration.md#indexnow-key)) and creates the unique index the redirects collection needs. Safe to run on every upgrade, including ones that touch nothing described here — it is the same idempotent command 1.1.0 and 1.2.0 already asked you to re-run.
+
 ## Editor slash commands
 
 Type `/` in the editor to open the command menu.
@@ -539,6 +697,7 @@ Type `/` in the editor to open the command menu.
 | Table | 3x3 table with a header row |
 | Callout | Info callout box |
 | FAQ | FAQ section with schema markup |
+| How-To | Step-by-step guide with schema markup — a title plus ordered steps, `HowTo` structured data emitted whenever the block is present, and its own markdown form for `llms-full.txt` |
 | Table of Contents | Auto-generated from headings |
 
 `Media Library` is inserted in place of `Image` when available; the admin `PostEditor` wires it up for you.

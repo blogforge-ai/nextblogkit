@@ -255,15 +255,42 @@ The key never leaves the browser except as a Bearer header, and `sessionStorage`
 | `PostEditor` | TipTap editor, cover image with media picker, SEO panel, author, categories, tags, scheduling, revision history |
 | `MediaLibrary` | Upload and delete, with size, dimensions and upload date |
 | `CategoryManager` | Name, slug, description |
-| `SettingsPage` | Site name, site URL, posts per page, and API token management |
-| `SEOPanel` | Meta title, description, focus keyword, and the 17-check score. Embedded in `PostEditor`. |
-| `AuditLog` | Every recorded mutation of posts, categories, media, settings and tokens — who, what, when |
+| `RedirectManager` | Table of redirects (from → to, status code, source, who, when) with delete, plus a create form for manual ones |
+| `SettingsPage` | Site name, site URL, posts per page, API token management, and **Crawlers & AI** (per-bot allow/block, llms.txt summary, OG card colors, IndexNow switch) |
+| `SEOPanel` | Meta title, description, focus keyword, and the 24-check score — 17 SEO checks plus 7 AEO checks under their own heading. Embedded in `PostEditor`. |
+| `AuditLog` | Every recorded mutation of posts, categories, media, settings, tokens and redirects — who, what, when |
+
+### `RedirectManager`
+
+```tsx
+import { RedirectManager } from 'next-blogpanel/admin';
+```
+
+The admin surface for `src/api/redirects.ts` — a table (From → To, status code, source, who created it, when) with a delete button per row, plus a create form (`from`, `to`, 301/302) above it. Always reads and writes through `useAdminApi`, so it gets the full authenticated record shape (`_id`, `source`, `createdBy`, `createdAt`) — see [api.md — Redirects](api.md#redirects) for how that differs from the public manifest the same route also serves.
+
+An auto-created redirect — one made as a side effect of changing a published post's slug — shows a gray **slug change** badge in the Source column; a manually created one shows plain "manual" text. Deleting asks for confirmation first (`Anything still linking to the old URL will start 404ing.`), since removing a redirect is the one place in this release where a mistake is silently unrecoverable — the old URL simply 404s from that point on.
+
+A hygiene refusal (`SELF_REDIRECT`, `SHADOWS_LIVE_POST`, or the equivalent for any rule in [api.md — Hygiene rules](api.md#hygiene-rules)) comes back from the API as a `400` and is shown verbatim in an error banner above the create form — it is not attached to a specific field, since the message already names which of `from`/`to` is the problem.
+
+**On an upgrade you have to add the page and its route yourself**, the same trap `AuditLog` shipped with in 1.2.0: `AdminLayout`'s sidebar links to **Redirects** unconditionally, but `app/admin/blog/redirects/page.tsx` and `app/api/blog/redirects/route.ts` are `init` scaffolding, not part of the package. A project that upgrades to 1.3.0 without re-scaffolding gets a nav link straight to a 404 until both are added. See [api.md — Upgrading to 1.3.0](api.md#upgrading-to-130).
 
 ### `SettingsPage`
 
 Also where scoped API tokens are generated and revoked. The "Generate New Token" form has a **Role** selector (`admin` / `editor` / `author`) alongside the name field, defaulting to `author` — the least-privileged option, so provisioning an `admin` token requires deliberately choosing it rather than falling out of an unrelated default. The token list shows each existing token's role next to its name. Tokens are shown in plaintext once, at creation, and only their hash is stored.
 
 (Earlier 1.2.0 pre-release builds shipped this form without the role selector at all — `POST /tokens` requires `role` in the request body with no default, so every "Generate New Token" click failed with a `400 VALIDATION_ERROR`. Fixed before release; see `tests/admin/SettingsPage.test.tsx` for the regression coverage.)
+
+Also renders the **Crawlers & AI** section: an allow/block selector per bot in `KNOWN_AI_CRAWLERS`, the `llms.txt` summary textarea, the two OG card color pickers (`ogBackground`/`ogAccent`), and the IndexNow on/off switch — the admin-panel side of the fields in [configuration.md — Crawlers & AI](configuration.md#crawlers--ai). It binds into the same `settings` object every other section on the page reads and writes, so one "Save Settings" click persists it alongside everything else; the per-bot selector is the one field that doesn't write through the normal `update()` path, since `crawlerPolicy` stores only overrides — choosing "Allow" for a bot deletes its key rather than writing `'allow'` into it.
+
+### `SEOPanel`
+
+```tsx
+import { SEOPanel } from 'next-blogpanel/admin';
+```
+
+The SERP preview and the 17 original SEO checks are unchanged from 1.2.0. Below them, when the caller passes `checks` (the array `calculateSEOScore(post).checks`; today's `PostEditor` does), a second group renders under its own heading, **"AEO — will AI engines cite this?"** — every check whose id starts with `aeo-`, kept visually and structurally separate from the SEO checks above rather than interleaved with them. Passing no `checks` prop (or omitting `checks` entirely) renders no checks section at all, exactly as `SEOPanel` behaved before this release — nothing about the panel's other fields changes either way.
+
+The seven AEO checks: an answer-first opening paragraph (≤ 60 words), at least one question-phrased H2, a FAQ or How-To block present, at least one list or table, a named author, visibility to `llms.txt` (fails outright if `noIndex` would hide the post — see [api.md — llms.txt and llms-full.txt](api.md#llmstxt-and-llms-fulltxt)), and freshness (warns past 12 months since the last update). Same `SEOCheck` shape as every existing check — `{ id, status, message }` — so a caller reading `checks` for its own UI does not need to know AEO checks exist as a distinct concept.
 
 ### `AuditLog`
 
@@ -296,6 +323,14 @@ import { BlogEditor, type BlogEditorProps } from 'next-blogpanel/editor';
 | `autosaveInterval` | number | `30000` |
 
 Passing `onBrowseMedia` swaps the `Image` slash command for a `Media Library` one. Omitting `uploadImage` falls back to a throwaway `blob:` URL with a console warning — fine for a scratch page, useless for anything persisted. See [api.md](api.md) for a working handler.
+
+### The How-To block
+
+```tsx
+import { HowTo, HowToTitle, HowToStep } from 'next-blogpanel/editor';
+```
+
+New alongside FAQ, and built the same way as a TipTap node: a title plus one or more ordered steps, added to the document with the **How-To** `/` command (see [api.md — Editor slash commands](api.md#editor-slash-commands)), which inserts a title and a single starter step. Whenever a post contains one, three things follow automatically, with nothing further to configure: the HTML render emits `itemscope itemtype="https://schema.org/HowTo"` microdata around it, `llms-full.txt` renders it as an ordered list under its title, and `generateHowToStructuredData(post)` emits a `HowTo` JSON-LD node — the same "present in the content → present in the structured data" relationship the FAQ block already has. `BlogEditor` includes it in the default block list; drop `howTo` from `next-blogpanel.config.ts`'s `editor.blocks` (see [configuration.md](configuration.md#editor)) if you don't want authors reaching for it.
 
 ## Stylesheets
 

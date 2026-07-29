@@ -6,11 +6,14 @@ A drop-in blog engine for Next.js — admin panel, block editor, SEO, and media,
 
 ## Features
 
-- **Block editor** — TipTap with slash commands, image upload, Shiki code blocks, callouts, FAQ blocks, tables, task lists
-- **Admin panel** — dashboard, post list, block editor, media library, category manager, settings, scoped API tokens, audit log
+- **Block editor** — TipTap with slash commands, image upload, Shiki code blocks, callouts, FAQ and How-To blocks, tables, task lists
+- **Admin panel** — dashboard, post list, block editor, media library, category manager, redirects, settings, scoped API tokens, audit log
 - **Roles** — every API token is `admin`, `editor` or `author`; authors can create and edit only their own posts and cannot delete anything. The master key (`BLOGPANEL_API_KEY`) is always `admin` and bypasses every check
-- **Audit trail** — every create, update and delete of a post, category, media item, setting or token is recorded with who did it and when, viewable from the admin panel, with configurable retention
-- **SEO** — meta tags, Open Graph, Twitter Cards, JSON-LD (`BlogPosting`, `BreadcrumbList`, `FAQPage`), sitemap, RSS, and a 17-check SEO scorer
+- **Audit trail** — every create, update and delete of a post, category, media item, setting, token or redirect is recorded with who did it and when, viewable from the admin panel, with configurable retention
+- **SEO** — meta tags, Open Graph, Twitter Cards, one linked JSON-LD entity graph (`BlogPosting`, `BreadcrumbList`, `FAQPage`, `HowTo`, `Organization`, `Person`, `WebSite`), sitemap, RSS, and a 24-check scorer — 17 SEO checks plus 7 AEO checks scoring how likely an AI answer engine is to cite the post
+- **AEO surface** — `llms.txt`/`llms-full.txt` list every published post the moment it goes live, IndexNow pings Bing/Yandex/Naver/Seznam on publish/slug-change/removal, and every post gets an Open Graph card automatically generated if you never uploaded one
+- **AI crawlers are welcome by default** — `robots.txt` allows GPTBot, ClaudeBot, PerplexityBot and the rest out of the box; block a specific one from Settings → Crawlers & AI if you don't want it
+- **Redirects** — a slug change on a published post creates a 301 automatically so inbound links never break, plus a manual redirect manager for everything else, with no-chain/no-loop/no-shadowing rules enforced server-side
 - **Images stored in your MongoDB by default; Cloudflare R2 optional; anything else pluggable** — GridFS needs no setup at all, R2 takes over when you supply its five environment variables, and `StorageProvider` is public API for the rest
 - **MongoDB backend** — CRUD, slug generation, revision history, full-text search
 - **Components** — two page-level components with slot injection, plus eleven atomic ones for building your own layout
@@ -73,7 +76,7 @@ Other optional variables: `BLOGPANEL_MONGODB_DB` (overrides the database named i
 npx next-blogpanel migrate
 ```
 
-Creates the MongoDB indexes, including the audit trail's retention (TTL) index, sized from `BLOGPANEL_AUDIT_RETENTION_DAYS` (default 90 days, `0` to keep entries forever) — set it before you run this if 90 days is not what you want, and re-run `migrate` any time you change it. Set it everywhere `migrate` runs, not only where the app runs: a run without it never rewrites an index that already exists (it warns and leaves it alone), so the setting is sticky — returning to the default means setting `90`, not unsetting the variable. See [docs/configuration.md](docs/configuration.md#changing-the-window-later). If it finds media documents from a pre-1.0 install it upgrades their schema at the same time, and if it finds API tokens with no role (anything created before 1.2.0) it backfills them to `admin` — the same access they had before roles existed. Safe to re-run. See [docs/api.md — Upgrading to 1.2.0](docs/api.md#upgrading-to-120) if you're upgrading an existing install.
+Creates the MongoDB indexes, including the audit trail's retention (TTL) index, sized from `BLOGPANEL_AUDIT_RETENTION_DAYS` (default 90 days, `0` to keep entries forever) — set it before you run this if 90 days is not what you want, and re-run `migrate` any time you change it. Set it everywhere `migrate` runs, not only where the app runs: a run without it never rewrites an index that already exists (it warns and leaves it alone), so the setting is sticky — returning to the default means setting `90`, not unsetting the variable. See [docs/configuration.md](docs/configuration.md#changing-the-window-later). If it finds media documents from a pre-1.0 install it upgrades their schema at the same time, and if it finds API tokens with no role (anything created before 1.2.0) it backfills them to `admin` — the same access they had before roles existed. It also generates the IndexNow key the first time it finds none, and never overwrites one already there — see [docs/configuration.md — IndexNow key](docs/configuration.md#indexnow-key). Safe to re-run. See [docs/api.md — Upgrading to 1.2.0](docs/api.md#upgrading-to-120) and [Upgrading to 1.3.0](docs/api.md#upgrading-to-130) if you're upgrading an existing install.
 
 ### 5. Run
 
@@ -85,6 +88,12 @@ pnpm dev
 - Admin — <http://localhost:3000/admin/blog>
 
 The admin panel asks for your `BLOGPANEL_API_KEY` on first visit and validates it against the server before letting you in. From there, **New Post** opens the block editor — type `/` for the command menu — and publishing puts the post on the blog immediately. To see the whole thing populated before writing anything, `npx next-blogpanel seed` inserts three categories and an example post.
+
+## AEO: visible to AI answer engines by default
+
+Publishing a post does more than put it on the blog. It also, immediately and with nothing further to configure: adds it to `llms.txt`/`llms-full.txt` (the conventions ChatGPT, Claude and Perplexity read to answer questions about your content), pings IndexNow so Bing/Yandex/Naver/Seznam learn about it within seconds, and gets it an Open Graph card even if you never uploaded a cover image. Change its slug later and a redirect is created automatically, so nothing that already linked to it breaks.
+
+**AI crawlers are welcome by default.** `robots.txt` allows GPTBot, ClaudeBot, PerplexityBot and every other bot in `KNOWN_AI_CRAWLERS` out of the box — AEO is the point of this feature set, so opting in to it isn't something you should have to do. If you want to keep a specific bot out, block it per-bot from Settings → **Crawlers & AI**; nothing else about the site changes. See [docs/api.md — Crawler surface](docs/api.md#crawler-surface) and [docs/configuration.md — Crawlers & AI](docs/configuration.md#crawlers--ai).
 
 ## Paths
 
