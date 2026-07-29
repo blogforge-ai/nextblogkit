@@ -1,32 +1,22 @@
 import type { BlogPost, BlockContent, SEOScore, SEOCheck, SEOCheckStatus } from './types';
 import { extractHeadings } from '../editor/renderer';
 import { eligibleForLlms } from './llms';
+import { countWords, extractTextFromBlocks } from './reading-time';
 
 function check(id: string, status: SEOCheckStatus, message: string): SEOCheck {
   return { id, status, message };
 }
 
 /**
- * Plain text of a single content node — same shape of walk as
- * `getTextContent` in `editor/renderer.ts` and `howToTextContent` in
- * `./seo.ts`, but neither is exported, and this is the only file of the
- * three that needs it for a single node rather than a whole subtree render.
+ * The first top-level `paragraph` block's plain text, or `''` if there is
+ * none. Flattening the found node is `extractTextFromBlocks` (already
+ * exported from `./reading-time`, already used elsewhere — see
+ * `src/lib/db.ts:19`) rather than a second hand-rolled text walker; only the
+ * "find the first paragraph" part is new.
  */
-function nodeText(node: BlockContent): string {
-  if (node.text) return node.text;
-  if (!node.content) return '';
-  return node.content.map(nodeText).join('');
-}
-
-/** The first top-level `paragraph` block's plain text, or `''` if there is none. */
 function firstParagraphText(content: BlockContent[]): string {
   const paragraph = content.find((n) => n.type === 'paragraph');
-  return paragraph ? nodeText(paragraph) : '';
-}
-
-function wordCountOf(text: string): number {
-  const trimmed = text.trim();
-  return trimmed ? trimmed.split(/\s+/).length : 0;
+  return paragraph ? extractTextFromBlocks([paragraph]) : '';
 }
 
 export function calculateSEOScore(post: BlogPost): SEOScore {
@@ -230,7 +220,7 @@ export function calculateSEOScore(post: BlogPost): SEOScore {
   const blocks = post.content || [];
 
   // 18. Answer-first opening paragraph
-  const introWords = wordCountOf(firstParagraphText(blocks));
+  const introWords = countWords(firstParagraphText(blocks));
   if (introWords <= 60) {
     checks.push(check('aeo-answer-intro', 'pass', `Opening paragraph is ${introWords} words — answers up front`));
   } else {
