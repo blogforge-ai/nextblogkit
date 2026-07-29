@@ -31,7 +31,14 @@ export function generateLlmsFullTxt(posts: BlogPost[], opts: LlmsOptions): strin
     let body: string;
     try {
       body = renderBlocksToMarkdown({ type: 'doc', content: post.content });
-      if (!body.trim()) body = post.contentText || '';
+      if (!body.trim()) {
+        // Same degrade as the catch below, but a different signal: nothing
+        // threw, the blocks just produced no markdown. An operator should
+        // hear about either — a silently empty body is how a post vanishes
+        // from AI answers with no diagnostic.
+        console.warn(`[blogpanel] llms-full.txt: markdown rendered empty for "${post.slug}", using plain text`);
+        body = post.contentText || '';
+      }
     } catch (err) {
       // Degrade, never fail the whole file for one post.
       console.warn(`[blogpanel] llms-full.txt: markdown render failed for "${post.slug}", using plain text:`, err);

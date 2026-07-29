@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { generateLlmsTxt, generateLlmsFullTxt, eligibleForLlms } from '../../src/lib/llms';
 
 const OPTS = { siteName: 'Butter Blogs', siteUrl: 'https://butterblogs.com', basePath: '/blog', summary: 'A blog about butter.' };
@@ -52,10 +52,34 @@ describe('generateLlmsFullTxt', () => {
     expect(txt).toContain('Churn slowly.');
   });
 
-  it('a post whose markdown rendering throws is skipped, not fatal', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('a post whose markdown renders empty degrades to plain text, with a warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // `content: null` hits renderBlocksToMarkdown's own `if (!doc.content)`
+    // guard and returns '' — the empty-render path, not the throwing one.
     const bad = post({ slug: 'broken', title: 'Broken', content: null, contentText: 'fallback text' });
     const txt = generateLlmsFullTxt([bad, post()], OPTS);
     expect(txt).toContain('fallback text'); // degraded to contentText
     expect(txt).toContain('Churning 101');  // the healthy post still rendered
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('[blogpanel]'));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('broken'));
+  });
+
+  it('a post whose markdown rendering throws degrades to plain text, with a warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // A null element inside the content array makes renderBlock read
+    // `.type` of null and throw — the genuine catch-branch path.
+    const bad = post({ slug: 'explodes', title: 'Explodes', content: [null], contentText: 'saved by plain text' });
+    const txt = generateLlmsFullTxt([bad, post()], OPTS);
+    expect(txt).toContain('saved by plain text'); // degraded to contentText
+    expect(txt).toContain('Churning 101');        // the healthy post still rendered
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('[blogpanel]'),
+      expect.anything()
+    );
+    expect(warn.mock.calls.some((args) => String(args[0]).includes('explodes'))).toBe(true);
   });
 });
