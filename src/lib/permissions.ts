@@ -17,7 +17,7 @@ export type Principal =
 export type Action =
   | 'posts:create' | 'posts:update:any' | 'posts:delete' | 'posts:publish'
   | 'categories:write' | 'media:upload' | 'media:delete'
-  | 'settings:write' | 'tokens:write' | 'audit:read';
+  | 'settings:write' | 'tokens:write' | 'audit:read' | 'redirects:write';
 
 /**
  * The permission table. This is the single source of truth for what each
@@ -32,11 +32,11 @@ const GRANTS: Record<Role, readonly Action[]> = {
   admin: [
     'posts:create', 'posts:update:any', 'posts:delete', 'posts:publish',
     'categories:write', 'media:upload', 'media:delete',
-    'settings:write', 'tokens:write', 'audit:read',
+    'settings:write', 'tokens:write', 'audit:read', 'redirects:write',
   ],
   editor: [
     'posts:create', 'posts:update:any', 'posts:delete', 'posts:publish',
-    'categories:write', 'media:upload', 'media:delete',
+    'categories:write', 'media:upload', 'media:delete', 'redirects:write',
   ],
   author: ['posts:create', 'posts:publish', 'media:upload'],
 };

@@ -618,6 +618,11 @@ export default function AdminAudit() {
 `,
     },
     {
+      path: `${apiDir}/redirects/route.ts`,
+      content: `export { GET, POST, DELETE } from 'next-blogpanel/api/redirects';
+`,
+    },
+    {
       path: `${apiDir}/sitemap.xml/route.ts`,
       content: `export { GET } from 'next-blogpanel/api/sitemap';
 `,

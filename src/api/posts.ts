@@ -12,6 +12,8 @@ import { unmatchedCategoryWarning, invalidCategoryValuesWarning } from '../lib/c
 import { CreatePostSchema, UpdatePostSchema, type PostStatus, type AuditAction } from '../lib/types';
 import { canEditPost } from '../lib/permissions';
 import { recordAudit, toAuditPrincipal } from '../lib/audit';
+import { createRedirect } from '../lib/redirects';
+import { getConfig } from '../lib/config';
 import {
   jsonSuccess,
   jsonError,
@@ -149,6 +151,13 @@ export async function PUT(request: Request) {
     const id = params.id;
     if (!id) return jsonError('MISSING_ID', 'Post ID is required');
 
+    // Fetched once, up front, rather than inside the ownership branch below —
+    // the auto-redirect check further down (spec §3.2) needs the pre-update
+    // slug and status too, and a second `getPostById(id)` there would just be
+    // the same document read twice in one request.
+    const existing = await getPostById(id);
+    if (!existing) return jsonError('NOT_FOUND', 'Post not found', 404);
+
     // A role that grants `posts:update:any` (admin, editor, or the master
     // key) passes outright. An author does not have that grant at all — see
     // GRANTS in lib/permissions.ts — so this fails for every author, and the
@@ -166,8 +175,6 @@ export async function PUT(request: Request) {
     const denied = requirePermission(auth, 'posts:update:any');
     let auditedAction: AuditAction = 'posts:update:any';
     if (denied) {
-      const existing = await getPostById(id);
-      if (!existing) return jsonError('NOT_FOUND', 'Post not found', 404);
       if (!canEditPost(auth.principal, existing)) {
         return jsonError('FORBIDDEN', 'You may only edit posts you created', 403);
       }
@@ -186,6 +193,20 @@ export async function PUT(request: Request) {
 
     const post = await updatePost(id, parsed.data);
     if (!post) return jsonError('NOT_FOUND', 'Post not found', 404);
+
+    // A slug change on a published post must not break inbound links: create
+    // the 301 as a side effect of the save, attributed to the saver (spec §3.2).
+    if (post && existing && existing.status === 'published' && existing.slug !== post.slug) {
+      const { basePath } = getConfig();
+      const createdBy = auth.principal.kind === 'master' ? 'master key' : auth.principal.name;
+      const result = await createRedirect({
+        from: `${basePath}/${existing.slug}`,
+        to: `${basePath}/${post.slug}`,
+        source: 'slug-change',
+        createdBy,
+      });
+      if (!result.ok) console.warn(`[blogpanel] auto-redirect not created: ${result.message}`);
+    }
 
     await recordAudit({
       principal: toAuditPrincipal(auth.principal),

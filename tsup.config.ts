@@ -28,6 +28,7 @@ export default defineConfig([
       'api/settings': 'src/api/settings.ts',
       'api/tokens': 'src/api/tokens.ts',
       'api/audit': 'src/api/audit.ts',
+      'api/redirects': 'src/api/redirects.ts',
       'api/sitemap': 'src/api/sitemap.ts',
       'api/rss': 'src/api/rss.ts',
       'api/robots-txt': 'src/api/robots-txt.ts',

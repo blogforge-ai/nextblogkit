@@ -634,7 +634,7 @@ export interface AuditEntry {
   principal: { kind: 'master' | 'token'; id?: string; name?: string; role?: Role };
   action: AuditAction;
   resource: {
-    type: 'post' | 'category' | 'media' | 'settings' | 'token';
+    type: 'post' | 'category' | 'media' | 'settings' | 'token' | 'redirect';
     id?: string;
     /**
      * The resource's human name at the time of the action — a post title, a
