@@ -1,5 +1,7 @@
 'use client';
 
+import type { SEOCheck } from '../lib/types';
+
 interface SEOPanelProps {
   seo: Record<string, unknown>;
   onChange: (seo: Record<string, unknown>) => void;
@@ -7,9 +9,25 @@ interface SEOPanelProps {
   slug: string;
   excerpt: string;
   basePath?: string;
+  /**
+   * The scorer's checks (`calculateSEOScore(post).checks`), if the caller
+   * has computed them. Optional and defaulted to `[]` — a caller that
+   * doesn't pass this (e.g. today's `PostEditor`) gets exactly the panel
+   * it always got, with no checks section rendered at all.
+   */
+  checks?: SEOCheck[];
 }
 
-export function SEOPanel({ seo, onChange, title, slug, excerpt, basePath = '/blog' }: SEOPanelProps) {
+/** Mirrors this panel's own `nbp-count-good/warn/bad` coloring (see the
+ * title/description length indicators above) rather than inventing a
+ * parallel naming scheme for the same three severities. */
+function statusClass(status: SEOCheck['status']): string {
+  if (status === 'pass') return 'nbp-count-good';
+  if (status === 'fail') return 'nbp-count-bad';
+  return 'nbp-count-warn';
+}
+
+export function SEOPanel({ seo, onChange, title, slug, excerpt, basePath = '/blog', checks = [] }: SEOPanelProps) {
   const metaTitle = (seo.metaTitle as string) || '';
   const metaDescription = (seo.metaDescription as string) || '';
   const focusKeyword = (seo.focusKeyword as string) || '';
@@ -28,6 +46,11 @@ export function SEOPanel({ seo, onChange, title, slug, excerpt, basePath = '/blo
     titleLength >= 50 && titleLength <= 60 ? 'nbp-count-good' : titleLength > 70 ? 'nbp-count-bad' : 'nbp-count-warn';
   const descColor =
     descLength >= 150 && descLength <= 160 ? 'nbp-count-good' : descLength > 170 ? 'nbp-count-bad' : 'nbp-count-warn';
+
+  // AEO checks render after everything else, under their own heading — the
+  // rest of the panel is unaffected, whether or not any checks are passed.
+  const otherChecks = checks.filter((c) => !c.id.startsWith('aeo-'));
+  const aeoChecks = checks.filter((c) => c.id.startsWith('aeo-'));
 
   return (
     <div className="nbp-seo-panel">
@@ -113,6 +136,28 @@ export function SEOPanel({ seo, onChange, title, slug, excerpt, basePath = '/blo
           No Index (hide from search engines)
         </label>
       </div>
+
+      {/* SEO/AEO Checks */}
+      {otherChecks.length > 0 && (
+        <div className="nbp-field nbp-seo-checks">
+          {otherChecks.map((c) => (
+            <div key={c.id} className={statusClass(c.status)}>
+              {c.message}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {aeoChecks.length > 0 && (
+        <div className="nbp-field nbp-seo-checks nbp-aeo-checks">
+          <h4 className="nbp-label">AEO — will AI engines cite this?</h4>
+          {aeoChecks.map((c) => (
+            <div key={c.id} className={statusClass(c.status)}>
+              {c.message}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

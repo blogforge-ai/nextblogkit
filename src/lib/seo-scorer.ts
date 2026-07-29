@@ -1,7 +1,32 @@
-import type { BlogPost, SEOScore, SEOCheck, SEOCheckStatus } from './types';
+import type { BlogPost, BlockContent, SEOScore, SEOCheck, SEOCheckStatus } from './types';
+import { extractHeadings } from '../editor/renderer';
+import { eligibleForLlms } from './llms';
 
 function check(id: string, status: SEOCheckStatus, message: string): SEOCheck {
   return { id, status, message };
+}
+
+/**
+ * Plain text of a single content node — same shape of walk as
+ * `getTextContent` in `editor/renderer.ts` and `howToTextContent` in
+ * `./seo.ts`, but neither is exported, and this is the only file of the
+ * three that needs it for a single node rather than a whole subtree render.
+ */
+function nodeText(node: BlockContent): string {
+  if (node.text) return node.text;
+  if (!node.content) return '';
+  return node.content.map(nodeText).join('');
+}
+
+/** The first top-level `paragraph` block's plain text, or `''` if there is none. */
+function firstParagraphText(content: BlockContent[]): string {
+  const paragraph = content.find((n) => n.type === 'paragraph');
+  return paragraph ? nodeText(paragraph) : '';
+}
+
+function wordCountOf(text: string): number {
+  const trimmed = text.trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
 }
 
 export function calculateSEOScore(post: BlogPost): SEOScore {
@@ -193,6 +218,74 @@ export function calculateSEOScore(post: BlogPost): SEOScore {
     } else {
       checks.push(check('readability-score', 'fail', `Average sentence length: ${avgWordsPerSentence.toFixed(0)} words (too long, aim for under 20)`));
     }
+  }
+
+  // ============================================================
+  // AEO checks — is this post citable by an AI answer engine, not just
+  // rankable by a search engine? These read `post.content` (the block
+  // tree) directly rather than `contentHTML`/`contentText`, since the
+  // structural signals they look for (a question-shaped H2, a faq/howTo
+  // block, a list or table) are block-level, not string-level.
+  // ============================================================
+  const blocks = post.content || [];
+
+  // 18. Answer-first opening paragraph
+  const introWords = wordCountOf(firstParagraphText(blocks));
+  if (introWords <= 60) {
+    checks.push(check('aeo-answer-intro', 'pass', `Opening paragraph is ${introWords} words — answers up front`));
+  } else {
+    checks.push(check('aeo-answer-intro', 'warn', `Opening paragraph is ${introWords} words — lead with a short direct answer (aim for 60 or fewer)`));
+  }
+
+  // 19. A question-shaped H2 an AI engine can lift as the answer's prompt
+  const h2s = extractHeadings({ type: 'doc', content: blocks }).filter((h) => h.level === 2);
+  const hasQuestionHeading = h2s.some((h) => h.text.trim().endsWith('?'));
+  if (hasQuestionHeading) {
+    checks.push(check('aeo-question-heading', 'pass', 'A subheading is phrased as a question'));
+  } else {
+    checks.push(check('aeo-question-heading', 'warn', 'No subheading is phrased as a question — AI engines favor question-shaped H2s'));
+  }
+
+  // 20. A structured FAQ or HowTo block (also drives FAQPage/HowTo JSON-LD)
+  const hasStructuredBlock = blocks.some((n) => n.type === 'faq' || n.type === 'howTo');
+  if (hasStructuredBlock) {
+    checks.push(check('aeo-structured-block', 'pass', 'Post includes an FAQ or How-To block'));
+  } else {
+    checks.push(check('aeo-structured-block', 'warn', 'No FAQ or How-To block — add one to earn rich structured data'));
+  }
+
+  // 21. Extractable content (lists/tables are easy for an AI engine to lift verbatim)
+  const hasExtractableContent = blocks.some((n) => ['bulletList', 'orderedList', 'table'].includes(n.type));
+  if (hasExtractableContent) {
+    checks.push(check('aeo-extractable-content', 'pass', 'Post includes a list or table an AI engine can extract'));
+  } else {
+    checks.push(check('aeo-extractable-content', 'warn', 'No list or table found — AI engines prefer extractable content'));
+  }
+
+  // 22. A named, attributable author (E-E-A-T signal AI engines weigh for citation)
+  if (post.author?.name) {
+    checks.push(check('aeo-author-identified', 'pass', `Author identified: ${post.author.name}`));
+  } else {
+    checks.push(check('aeo-author-identified', 'warn', 'No author name set — AI engines weigh clear authorship when choosing what to cite'));
+  }
+
+  // 23. Visible to llms.txt / AI crawlers at all. `noIndex` is the one
+  // failure state in this whole scorer: it does not just rank worse, it
+  // removes the post from llms.txt and every AI crawler outright.
+  if (eligibleForLlms(post)) {
+    checks.push(check('aeo-llms-visible', 'pass', 'Post is published and indexable — visible in llms.txt and to AI crawlers'));
+  } else if (post.seo?.noIndex) {
+    checks.push(check('aeo-llms-visible', 'fail', 'noIndex hides this post from llms.txt and AI crawlers'));
+  } else {
+    checks.push(check('aeo-llms-visible', 'warn', 'will appear once published'));
+  }
+
+  // 24. Freshness — AI engines favor recently-updated sources
+  const daysSinceUpdate = (Date.now() - post.updatedAt.getTime()) / 86_400_000;
+  if (daysSinceUpdate <= 365) {
+    checks.push(check('aeo-freshness', 'pass', 'Post was updated within the last 12 months'));
+  } else {
+    checks.push(check('aeo-freshness', 'warn', 'Post has not been updated in over a year — refresh it to stay citable'));
   }
 
   // Calculate overall score
