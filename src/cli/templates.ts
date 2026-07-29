@@ -627,6 +627,10 @@ export default function AdminAudit() {
       content: `export { GET } from 'next-blogpanel/api/rss';
 `,
     },
+    {
+      path: `robots.txt/route.ts`,
+      content: `export { GET } from 'next-blogpanel/api/robots-txt';\n`,
+    },
   ];
 
   return [

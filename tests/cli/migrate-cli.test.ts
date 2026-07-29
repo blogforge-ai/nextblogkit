@@ -146,7 +146,7 @@ describe('the built CLI runs at all', () => {
   it('reports its version, so a failure below is about migrate and not the bundle', async () => {
     const result = await runCli(['--version']);
     expect(result.status).toBe(0);
-    expect(result.stdout.trim()).toBe('1.2.0');
+    expect(result.stdout.trim()).toBe('1.2.1');
   });
 });
 

@@ -385,6 +385,13 @@ export const BlogSettingsSchema = z.object({
       plausibleDomain: z.string().optional(),
     })
     .optional(),
+  /** AI-crawler access, keyed by userAgent from KNOWN_AI_CRAWLERS. Absent key = allow. */
+  crawlerPolicy: z.record(z.enum(['allow', 'block'])).optional(),
+  /** The blockquote summary at the top of llms.txt. Falls back to a generated line. */
+  llmsSummary: z.string().max(500).optional(),
+  ogBackground: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a #rrggbb hex color').optional(),
+  ogAccent: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a #rrggbb hex color').optional(),
+  indexNowEnabled: z.boolean().optional(),
 });
 
 export interface BlogSettings {
@@ -399,6 +406,13 @@ export interface BlogSettings {
     gaId?: string;
     plausibleDomain?: string;
   };
+  crawlerPolicy?: Record<string, 'allow' | 'block'>;
+  llmsSummary?: string;
+  ogBackground?: string;
+  ogAccent?: string;
+  indexNowEnabled?: boolean;
+  /** Set by `next-blogpanel migrate`; never accepted from the API. */
+  indexNowKey?: string;
 }
 
 // ============================================================

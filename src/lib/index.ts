@@ -43,6 +43,7 @@ export { generateMetaTags, generateStructuredData, generateFAQStructuredData, ge
 export { calculateSEOScore } from './seo-scorer';
 export { generateSitemap } from './sitemap';
 export { generateRSSFeed } from './rss';
+export { KNOWN_AI_CRAWLERS, generateRobotsTxt } from './robots';
 export { processImage, ImageTooLargeError } from './image';
 export type { ProcessedImage } from './image';
 export { recordAudit, listAudit, toAuditPrincipal } from './audit';

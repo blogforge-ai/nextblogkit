@@ -30,6 +30,7 @@ export default defineConfig([
       'api/audit': 'src/api/audit.ts',
       'api/sitemap': 'src/api/sitemap.ts',
       'api/rss': 'src/api/rss.ts',
+      'api/robots-txt': 'src/api/robots-txt.ts',
     },
     format: ['esm', 'cjs'],
     dts: true,
