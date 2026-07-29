@@ -31,6 +31,7 @@ export default defineConfig([
       'api/sitemap': 'src/api/sitemap.ts',
       'api/rss': 'src/api/rss.ts',
       'api/robots-txt': 'src/api/robots-txt.ts',
+      'api/llms-txt': 'src/api/llms-txt.ts',
     },
     format: ['esm', 'cjs'],
     dts: true,

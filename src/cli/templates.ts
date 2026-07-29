@@ -631,6 +631,14 @@ export default function AdminAudit() {
       path: `robots.txt/route.ts`,
       content: `export { GET } from 'next-blogpanel/api/robots-txt';\n`,
     },
+    {
+      path: `llms.txt/route.ts`,
+      content: `export { GET } from 'next-blogpanel/api/llms-txt';\n`,
+    },
+    {
+      path: `llms-full.txt/route.ts`,
+      content: `export { GET_FULL as GET } from 'next-blogpanel/api/llms-txt';\n`,
+    },
   ];
 
   return [
