@@ -575,6 +575,15 @@ export default function AdminSettings() {
 `,
     },
     {
+      path: `${adminDir}/redirects/page.tsx`,
+      content: `import { RedirectManager } from 'next-blogpanel/admin';
+
+export default function AdminRedirects() {
+  return <RedirectManager />;
+}
+`,
+    },
+    {
       path: `${adminDir}/audit/page.tsx`,
       content: `import { AuditLog } from 'next-blogpanel/admin';
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useAdminApi, getApiBase } from './hooks';
+import { KNOWN_AI_CRAWLERS } from '../lib/robots';
 
 type TokenRole = 'admin' | 'editor' | 'author';
 
@@ -257,6 +258,113 @@ function ApiTokensSection() {
   );
 }
 
+interface CrawlersSectionProps {
+  settings: Record<string, unknown>;
+  update: (key: string, value: unknown) => void;
+  setCrawlerPolicy: (userAgent: string, value: 'allow' | 'block') => void;
+}
+
+/**
+ * Task 12 — "Crawlers & AI". Binds straight into the same `settings` object
+ * every other section on this page reads/writes (see `update` in
+ * `SettingsPage`), rather than keeping its own state, so a single "Save
+ * Settings" click persists this section along with General/SEO/etc.
+ *
+ * Per-bot toggles are the one field here that doesn't go through `update`:
+ * per Task 1's schema comment, `crawlerPolicy` stores only overrides
+ * (absent key = allow), so choosing "Allow" has to delete the key rather
+ * than write `'allow'` into it — `setCrawlerPolicy` (defined in
+ * `SettingsPage`) does that; everything else here is a plain bound field.
+ */
+function CrawlersSection({ settings, update, setCrawlerPolicy }: CrawlersSectionProps) {
+  const crawlerPolicy = (settings.crawlerPolicy as Record<string, 'allow' | 'block'>) || {};
+
+  return (
+    <div className="nbp-settings-section">
+      <h2 className="nbp-section-title">Crawlers & AI</h2>
+
+      <div className="nbp-field">
+        <label className="nbp-label">AI Crawlers</label>
+        <p style={{ color: 'var(--nbp-text-muted)', fontSize: '0.813rem', marginBottom: '0.75rem' }}>
+          Every AI crawler is welcomed by default. Set one to &quot;Block&quot; to keep it out via robots.txt.
+        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.625rem' }}>
+          {KNOWN_AI_CRAWLERS.map((bot) => (
+            <div
+              key={bot.userAgent}
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}
+            >
+              <div>
+                <div style={{ fontSize: '0.875rem' }}>{bot.label}</div>
+                <div style={{ color: 'var(--nbp-text-muted)', fontSize: '0.75rem' }}>{bot.userAgent}</div>
+              </div>
+              <select
+                value={crawlerPolicy[bot.userAgent] ?? 'allow'}
+                onChange={(e) => setCrawlerPolicy(bot.userAgent, e.target.value as 'allow' | 'block')}
+                className="nbp-select"
+                style={{ width: 'auto' }}
+                aria-label={`${bot.label} crawler access`}
+              >
+                <option value="allow">Allow</option>
+                <option value="block">Block</option>
+              </select>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="nbp-field">
+        <label className="nbp-label">llms.txt Summary</label>
+        <textarea
+          value={(settings.llmsSummary as string) || ''}
+          onChange={(e) => update('llmsSummary', e.target.value)}
+          className="nbp-textarea"
+          rows={3}
+          placeholder="A sentence or two describing your site to AI crawlers"
+        />
+        <p style={{ color: 'var(--nbp-text-muted)', fontSize: '0.75rem', marginTop: '0.25rem' }}>
+          Shown to AI crawlers at the top of llms.txt
+        </p>
+      </div>
+
+      <div className="nbp-form-row">
+        <div className="nbp-field" style={{ flex: 1 }}>
+          <label className="nbp-label">OG Card Background</label>
+          <input
+            type="color"
+            value={(settings.ogBackground as string) || '#0f172a'}
+            onChange={(e) => update('ogBackground', e.target.value)}
+            className="nbp-input"
+          />
+        </div>
+        <div className="nbp-field" style={{ flex: 1 }}>
+          <label className="nbp-label">OG Card Accent</label>
+          <input
+            type="color"
+            value={(settings.ogAccent as string) || '#2563eb'}
+            onChange={(e) => update('ogAccent', e.target.value)}
+            className="nbp-input"
+          />
+        </div>
+      </div>
+
+      <div className="nbp-field">
+        <label className="nbp-checkbox-label">
+          <input
+            type="checkbox"
+            checked={(settings.indexNowEnabled as boolean | undefined) ?? true}
+            onChange={(e) => update('indexNowEnabled', e.target.checked)}
+          />
+          Enable IndexNow
+        </label>
+        <p style={{ color: 'var(--nbp-text-muted)', fontSize: '0.75rem', marginTop: '0.25rem' }}>
+          Notify Bing/Yandex/Naver/Seznam the moment content changes
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function ApiReferenceSection() {
   const [open, setOpen] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
@@ -464,6 +572,24 @@ export function SettingsPage() {
     }));
   };
 
+  /**
+   * `crawlerPolicy` stores only overrides (Task 1's schema comment: "absent
+   * key = allow"), so setting a bot back to `'allow'` has to remove its key
+   * rather than write `'allow'` into it — a plain `updateNested` call
+   * couldn't do that without leaving a stray key behind.
+   */
+  const setCrawlerPolicy = (userAgent: string, value: 'allow' | 'block') => {
+    setSettings((prev) => {
+      const policy = { ...((prev.crawlerPolicy as Record<string, 'allow' | 'block'>) || {}) };
+      if (value === 'allow') {
+        delete policy[userAgent];
+      } else {
+        policy[userAgent] = value;
+      }
+      return { ...prev, crawlerPolicy: policy };
+    });
+  };
+
   if (loading) return <div className="nbp-loading">Loading settings...</div>;
 
   return (
@@ -614,6 +740,9 @@ export function SettingsPage() {
           />
         </div>
       </div>
+
+      {/* Crawlers & AI */}
+      <CrawlersSection settings={settings} update={update} setCrawlerPolicy={setCrawlerPolicy} />
 
       {/* API Access */}
       <div style={{ marginTop: '2rem' }}>

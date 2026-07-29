@@ -231,4 +231,23 @@ describe('PostEditor', () => {
       expect(JSON.stringify(puts[0].content)).toContain('Body of p1');
     });
   });
+
+  describe('SEO/AEO scoring (Task 12 — wiring calculateSEOScore into SEOPanel)', () => {
+    it('feeds calculateSEOScore(post).checks into SEOPanel once the SEO section is expanded', async () => {
+      // p1's stubbed post body is "Body of p1" (3 words), well under the
+      // scorer's 300-word "content-length" threshold — a deterministic,
+      // unique check message that proves the panel is rendering *this*
+      // post's real score, not a hardcoded or stale one.
+      stubFetch();
+
+      render(<PostEditor postId="p1" />);
+      await waitFor(() => expect(screen.getByText('SEO Settings ▶')).toBeTruthy());
+
+      fireEvent.click(screen.getByText('SEO Settings ▶'));
+
+      await waitFor(() =>
+        expect(screen.getByText('Content is only 3 words (aim for 300+)')).toBeTruthy()
+      );
+    });
+  });
 });

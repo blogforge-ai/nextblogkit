@@ -1,10 +1,13 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
+import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { BlogEditor } from '../editor/Editor';
 import { renderBlocksToHTML } from '../editor/renderer';
 import { SEOPanel } from './SEOPanel';
 import { useAdminApi, getBasePath, getAdminPath } from './hooks';
+import { calculateSEOScore } from '../lib/seo-scorer';
+import { extractTextFromBlocks, countWords } from '../lib/reading-time';
+import type { BlogPost } from '../lib/types';
 
 interface PostEditorProps {
   postId?: string;
@@ -357,6 +360,49 @@ export function PostEditor({ postId }: PostEditorProps) {
     [postId, api]
   );
 
+  /**
+   * Task 12 — feeds `calculateSEOScore` (Task 11) into `SEOPanel`'s `checks`
+   * prop. Without this the AEO panel is unreachable dead code: it renders
+   * whatever `checks` it is given, and until now nothing ever gave it any.
+   *
+   * Built from the same fields `handleSave`'s `body` above assembles for a
+   * real save — title/slug/excerpt/content/seo/coverImage/author — so the
+   * score always reflects what a save right now would actually persist, not
+   * a stale snapshot from the last load or save. Cast to `BlogPost`: the
+   * scorer only reads a subset of that interface (see
+   * `src/lib/seo-scorer.ts`), and this editor has no `_id`/`version`/
+   * `revisions`/`readingTime`/etc. to supply for a post that may not even
+   * exist yet (a new, unsaved post has no server-assigned fields at all).
+   * `updatedAt` is set to "now" for the same reason — there is no loaded
+   * `updatedAt` in this component's state to reuse — which only affects the
+   * scorer's freshness check, and only in the direction of reporting a
+   * mid-edit draft as fresh, never as stale.
+   *
+   * Skipped entirely (returns `[]`) while the SEO section is collapsed, so a
+   * keystroke in the body doesn't re-run the scorer (including an HTML
+   * render pass) when nothing is on screen to show the result.
+   */
+  const seoChecks = useMemo(() => {
+    if (!seoExpanded) return [];
+    const contentArray = (content as any).content || [];
+    const contentText = extractTextFromBlocks(contentArray);
+    const postForScoring = {
+      title,
+      slug,
+      excerpt,
+      content: contentArray,
+      contentHTML: renderBlocksToHTML(content as any),
+      contentText,
+      wordCount: countWords(contentText),
+      coverImage: coverImageUrl ? { url: coverImageUrl } : undefined,
+      author: { name: authorName },
+      seo,
+      status,
+      updatedAt: new Date(),
+    } as unknown as BlogPost;
+    return calculateSEOScore(postForScoring).checks;
+  }, [seoExpanded, title, slug, excerpt, content, coverImageUrl, authorName, seo, status]);
+
   const uploadImage = async (file: File) => {
     try {
       const formData = new FormData();
@@ -658,6 +704,7 @@ export function PostEditor({ postId }: PostEditorProps) {
                   slug={slug}
                   excerpt={excerpt}
                   basePath={getBasePath()}
+                  checks={seoChecks}
                 />
               )}
             </div>

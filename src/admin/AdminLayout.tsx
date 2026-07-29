@@ -50,6 +50,7 @@ export function buildNavItems(adminPath: string) {
     { label: 'New Post', href: `${adminPath}/new`, icon: '✏️' },
     { label: 'Media', href: `${adminPath}/media`, icon: '🖼️' },
     { label: 'Categories', href: `${adminPath}/categories`, icon: '📁' },
+    { label: 'Redirects', href: `${adminPath}/redirects`, icon: '🔀' },
     { label: 'Audit Log', href: `${adminPath}/audit`, icon: '📜' },
     { label: 'Settings', href: `${adminPath}/settings`, icon: '⚙️' },
   ];

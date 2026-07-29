@@ -18,6 +18,7 @@ import React from 'react';
 import { render, waitFor, cleanup, screen, fireEvent } from '@testing-library/react';
 import { SettingsPage } from '../../src/admin/SettingsPage';
 import { CreateTokenSchema } from '../../src/lib/types';
+import { KNOWN_AI_CRAWLERS } from '../../src/lib/robots';
 
 interface PostedToken {
   name?: string;
@@ -158,5 +159,18 @@ describe('SettingsPage — API token generation', () => {
     await waitFor(() => expect(screen.getByText(/role: Required/)).toBeTruthy());
     expect(screen.queryByText('nbk_abcd1234plaintext')).toBeNull();
     expect(posted).toHaveLength(0);
+  });
+});
+
+describe('SettingsPage — Crawlers & AI section', () => {
+  it('renders a toggle for every entry in KNOWN_AI_CRAWLERS', async () => {
+    stubFetch();
+    render(<SettingsPage />);
+
+    await waitFor(() => expect(screen.getByText('Crawlers & AI')).toBeTruthy());
+
+    for (const bot of KNOWN_AI_CRAWLERS) {
+      expect(screen.getByText(bot.label)).toBeTruthy();
+    }
   });
 });

@@ -50,6 +50,27 @@ describe('redirects API', () => {
     expect(second.status).toBe(304);
   });
 
+  it('GET returns the full record set once authenticated, for the admin panel (Task 12)', async () => {
+    await POST(authedRequest('POST', { from: '/old-page', to: '/new-page' }));
+    const res = await GET(authedRequest('GET'));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.success).toBe(true);
+    expect(body.data).toHaveLength(1);
+    const [redirect] = body.data;
+    expect(redirect.from).toBe('/old-page');
+    expect(redirect.to).toBe('/new-page');
+    expect(redirect.source).toBe('manual');
+    expect(redirect.createdBy).toBeTruthy();
+    expect(redirect._id).toBeTruthy();
+    expect(redirect.createdAt).toBeTruthy();
+  });
+
+  it('GET refuses an invalid Bearer key rather than silently degrading to the public manifest', async () => {
+    const res = await GET(authedRequest('GET', undefined, '', 'not-a-real-key'));
+    expect(res.status).toBe(403);
+  });
+
   it('changing a published post slug auto-creates a labeled redirect', async () => {
     const created = await postPost(authedRequest('POST', { title: 'Move me', slug: 'before', content: [], contentHTML: '', status: 'published' }));
     const { data } = await created.json();

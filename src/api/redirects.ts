@@ -9,9 +9,25 @@ import { recordAudit, toAuditPrincipal } from '../lib/audit';
  * Public by design: the manifest feeds the edge middleware, which cannot run
  * the MongoDB driver, and redirect mappings are already discoverable by
  * following them. ETag lets each middleware instance revalidate cheaply.
+ *
+ * An authenticated caller — the admin `RedirectManager`, via `useAdminApi`,
+ * which always attaches a Bearer key — gets the full record instead:
+ * `_id`, `source`, `createdBy`, `createdAt`, everything the admin table and
+ * its delete button need, wrapped in the usual `{ success, data }` envelope.
+ * No further permission check gates this (mirroring Settings' GET, which has
+ * none either — see the note in `AdminLayout.tsx`): reading the list is
+ * unrestricted, only `POST`/`DELETE` require `redirects:write`. A request
+ * that supplies an `Authorization` header but fails to authenticate is
+ * refused outright rather than silently downgraded to the public manifest.
  */
 export async function GET(request: Request) {
   try {
+    if (request.headers.get('authorization')) {
+      const auth = await requireAuth(request);
+      if (!auth.ok) return auth.response;
+      return jsonSuccess(await listRedirects());
+    }
+
     const redirects = await listRedirects();
     const body = JSON.stringify({
       redirects: redirects.map((r) => ({ from: r.from, to: r.to, statusCode: r.statusCode })),

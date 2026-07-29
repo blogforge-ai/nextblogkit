@@ -464,6 +464,26 @@
 .nbp-count-warn { color: var(--nbp-warning); }
 .nbp-count-bad { color: var(--nbp-danger); }
 
+/* SEO/AEO check list (Task 11's `SEOPanel` `checks` prop) — each check is a
+ * line of its own, colored by the same good/warn/bad severity as the
+ * title/description length indicators above rather than a separate scheme. */
+.nbp-seo-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--nbp-border);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+/* Layered onto `.nbp-seo-checks` (which already supplies the divider border
+ * and spacing) purely to add extra breathing room above it when the AEO
+ * group follows a non-empty general-checks group. */
+.nbp-aeo-checks {
+  margin-top: 0.75rem;
+}
+
 /* Post List extras */
 .nbp-post-title-link {
   color: var(--nbp-text);
