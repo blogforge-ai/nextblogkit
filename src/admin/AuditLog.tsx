@@ -11,7 +11,7 @@ interface AuditPrincipal {
 }
 
 interface AuditResource {
-  type: 'post' | 'category' | 'media' | 'settings' | 'token' | 'redirect';
+  type: 'post' | 'category' | 'media' | 'settings' | 'token' | 'redirect' | 'user';
   id?: string;
   label?: string;
 }
@@ -25,7 +25,7 @@ interface AuditEntry {
   summary: string;
 }
 
-const RESOURCE_TYPES = ['post', 'category', 'media', 'settings', 'token', 'redirect'] as const;
+const RESOURCE_TYPES = ['post', 'category', 'media', 'settings', 'token', 'redirect', 'user'] as const;
 
 function principalLabel(principal: AuditPrincipal): string {
   if (principal.kind === 'master') return 'Master key';

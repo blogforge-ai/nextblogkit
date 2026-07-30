@@ -8,6 +8,7 @@ export { SettingsPage } from './SettingsPage';
 export { SEOPanel } from './SEOPanel';
 export { AuditLog } from './AuditLog';
 export { RedirectManager } from './RedirectManager';
+export { UserManager } from './UserManager';
 export { VariantPicker } from './VariantPicker';
 export {
   useAdminApi,

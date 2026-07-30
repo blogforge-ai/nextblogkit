@@ -709,6 +709,53 @@
   font-size: 0.8125rem;
 }
 
+/* Users — reveal-once panel for a temporary password (create or reset).
+ * Same warning-bordered-box-with-a-code-block-and-a-copy-button shape as
+ * `ApiTokensSection`'s inline-styled token reveal (`SettingsPage.tsx`), just
+ * promoted to real classes since this is the second place that shape shows
+ * up rather than the only one. */
+.nbp-secret-reveal {
+  background: var(--nbp-bg-secondary);
+  border: 1px solid var(--nbp-warning);
+  border-radius: var(--nbp-radius);
+  padding: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.nbp-secret-label {
+  font-weight: 600;
+  color: var(--nbp-warning);
+  margin-bottom: 0.5rem;
+}
+
+.nbp-secret-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.nbp-secret-value {
+  flex: 1;
+  background: var(--nbp-bg);
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--nbp-radius);
+  border: 1px solid var(--nbp-border);
+  font-size: 0.813rem;
+  font-family: var(--nbp-font-code);
+  word-break: break-all;
+}
+
+.nbp-secret-dismiss {
+  display: block;
+  margin-top: 0.5rem;
+  background: none;
+  border: none;
+  color: var(--nbp-text-muted);
+  cursor: pointer;
+  font-size: 0.813rem;
+  padding: 0;
+}
+
 /* Appearance — variant picker (Task 4). Tile styling mirrors
  * `.nbp-media-card`: a bordered card that highlights on hover/selected
  * rather than inventing a new selectable-tile language. */

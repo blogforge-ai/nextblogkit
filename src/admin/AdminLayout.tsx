@@ -35,6 +35,13 @@ interface AdminLayoutProps {
  * clicks Settings can view the page and simply can't save — a softer
  * degradation than Audit Log's all-or-nothing 403 on the read itself.
  *
+ * The Users item (Task 7 of the team-accounts plan) is admin-only in exactly
+ * the same shape as Audit Log — `GET /users` gates on `users:write`, there is
+ * no `users:read` — and for the identical reason above (no role signal
+ * reaches this component yet) it is listed unconditionally rather than given
+ * a bespoke visibility rule of its own. An editor or author who clicks it
+ * gets the same 403-on-click as Audit Log, not a new failure mode.
+ *
  * Exported so tests can assert the invariant this list quietly depends on:
  * every item here must have a matching page in the `init` scaffold
  * (src/cli/templates.ts). The Audit Log item shipped without one for existing
@@ -52,6 +59,7 @@ export function buildNavItems(adminPath: string) {
     { label: 'Categories', href: `${adminPath}/categories`, icon: '📁' },
     { label: 'Redirects', href: `${adminPath}/redirects`, icon: '🔀' },
     { label: 'Audit Log', href: `${adminPath}/audit`, icon: '📜' },
+    { label: 'Users', href: `${adminPath}/users`, icon: '👥' },
     { label: 'Settings', href: `${adminPath}/settings`, icon: '⚙️' },
   ];
 }

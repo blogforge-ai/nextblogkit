@@ -907,6 +907,15 @@ export default function AdminAudit() {
 }
 `,
     },
+    {
+      path: `${adminDir}/users/page.tsx`,
+      content: `import { UserManager } from 'next-blogpanel/admin';
+
+export default function AdminUsers() {
+  return <UserManager />;
+}
+`,
+    },
 
     // ---- API Routes ----
     {
