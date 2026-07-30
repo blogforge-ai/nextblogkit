@@ -707,6 +707,35 @@ npx next-blogpanel migrate
 
 Generates the IndexNow key the first time it finds none (see [configuration.md](configuration.md#indexnow-key)) and creates the unique index the redirects collection needs. Safe to run on every upgrade, including ones that touch nothing described here — it is the same idempotent command 1.1.0 and 1.2.0 already asked you to re-run.
 
+## Upgrading to 1.4.0
+
+### Blog pages are now static — but only in freshly scaffolded apps
+
+Freshly scaffolded blog pages are ISR: rendered once, served from the framework cache, regenerated at most every 5 minutes (`export const revalidate = 300` in each page — the number is yours to tune) — and regenerated *instantly* when the admin API creates, updates or deletes a post, category or setting. Page views stop querying MongoDB.
+
+`init` never overwrites your files, so an app that upgrades the package keeps its existing fully-dynamic pages: nothing breaks, nothing gets faster. To opt in without re-scaffolding, add to each blog page:
+
+```ts
+export const revalidate = 300;
+```
+
+and to `[slug]/page.tsx` additionally:
+
+```ts
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  const { posts } = await listPosts({ status: 'published', page: 1, limit: 10000 });
+  return posts.map((post) => ({ slug: post.slug }));
+}
+```
+
+The API-side revalidation ships either way and is a harmless no-op on pages that are still dynamic.
+
+### Pagination URLs changed shape — new scaffolds only
+
+Freshly scaffolded listings paginate at `/blog/page/2` (and `/blog/category/x/page/2`) instead of `/blog?page=2`, because a page that reads query strings can never be static. This applies only to newly scaffolded apps; existing apps keep their query-string pagination untouched, and the `Pagination` component's default behaviour is unchanged — path links appear only when a template passes the new `pageHref` prop. The old `?page=` URLs were never in the sitemap.
+
 ## Editor slash commands
 
 Type `/` in the editor to open the command menu.

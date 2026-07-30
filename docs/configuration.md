@@ -234,6 +234,15 @@ export default async function middleware(request: NextRequest) {
 
 `createBlogRedirectMiddleware(opts)` takes `apiPath` (required — must match the API prefix you scaffolded with) and an optional `ttlMs` (default `60000`) if you want the manifest refreshed more or less often than once a minute.
 
+## Rendering and caching
+
+Freshly scaffolded blog pages are ISR (statically rendered, served from the framework cache) with two refresh mechanisms working together:
+
+- **Instant, on change:** every create/update/delete of a post, category or setting through the API regenerates exactly the affected pages, immediately. Publish a post and it is live before the response returns to the admin panel.
+- **A 5-minute safety net:** `export const revalidate = 300` in each scaffolded page catches edits made directly in the database, which the API never sees. The number lives in your app's own files by design — it is a per-site tuning decision, not package configuration; raise it if your content rarely changes out-of-band, or drop the export to make a page fully dynamic again.
+
+The admin panel and `BlogSearch` always read live data. The crawler routes (`sitemap.xml`, `rss.xml`, `llms.txt`) are cached by CDN headers instead — see [api.md](api.md#crawler-surface).
+
 ## Audit retention
 
 Every mutation of a post, category, media item, setting or token is recorded to `nbk_audit`; see [api.md](api.md#audit) for what gets written and when. How long those entries are kept is set by one environment variable:
