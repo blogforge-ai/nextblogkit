@@ -84,6 +84,33 @@ describe('post variants', () => {
     expect(container.querySelector('.nbp-share-buttons')).not.toBeNull();
   });
 
+  // The direction above (explicit true overriding a preset's false) can't
+  // catch a `||` in place of `??`, or a preset consulted before the explicit
+  // prop, either of which would silently swallow an explicit `false` — `false
+  // || preset.x` and `preset.x ?? explicit` both produce the preset's value
+  // instead of `false`. These three pin the opposite direction: an explicit
+  // `false`/`'none'` overriding a preset (or the component default) that
+  // would otherwise show the thing.
+  it('explicit showShareButtons=false beats the classic default', () => {
+    const { container } = renderVariant({ variant: 'classic', showShareButtons: false });
+    expect(container.querySelector('.nbp-share-buttons')).toBeNull();
+  });
+
+  it('explicit showRelatedPosts=false beats the classic default', () => {
+    const { container } = renderVariant({
+      variant: 'classic',
+      showRelatedPosts: false,
+      relatedPosts: [relatedPost],
+    });
+    expect(container.querySelector('.nbp-related')).toBeNull();
+  });
+
+  it("explicit tocPosition='none' beats a preset that wants a TOC", () => {
+    // centered's preset sets tocPosition: 'top' — an explicit 'none' must win.
+    const { container } = renderVariant({ variant: 'centered', tocPosition: 'none' });
+    expect(container.querySelector('.nbp-toc')).toBeNull();
+  });
+
   it('split-header renders the title/cover header row', () => {
     const { container } = renderVariant({ variant: 'split-header' });
     expect(container.querySelector('.nbp-post-header-split')).not.toBeNull();
