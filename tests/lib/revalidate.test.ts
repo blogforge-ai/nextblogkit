@@ -45,6 +45,28 @@ describe('revalidateBlogPaths', () => {
     );
   });
 
+  it('category-changed also invalidates the post pages, which render category names', async () => {
+    // A post page renders its categories in the badge row and the breadcrumb
+    // trail, so renaming a category leaves every post filed under it showing
+    // the old name until something else happens to regenerate it.
+    await revalidateBlogPaths({ type: 'category-changed', slug: 'news' });
+    expect(calls()).toContain('/blog/[slug]|page');
+  });
+
+  it('category-changed after a slug rename revalidates the old category path too', async () => {
+    // `UpdateCategorySchema` allows changing `slug`; the page cached at the
+    // old one is a page at a URL that no longer exists.
+    await revalidateBlogPaths({ type: 'category-changed', slug: 'newsroom', oldSlug: 'news' });
+    expect(calls()).toEqual(
+      expect.arrayContaining(['/blog/category/newsroom', '/blog/category/news'])
+    );
+  });
+
+  it('category-changed with an unchanged oldSlug revalidates that path once, not twice', async () => {
+    await revalidateBlogPaths({ type: 'category-changed', slug: 'news', oldSlug: 'news' });
+    expect(calls().filter((c) => c === '/blog/category/news')).toHaveLength(1);
+  });
+
   it('settings-changed invalidates every blog surface via patterns', async () => {
     await revalidateBlogPaths({ type: 'settings-changed' });
     expect(calls()).toEqual(

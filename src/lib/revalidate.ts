@@ -17,7 +17,14 @@ export type RevalidateEvent =
   | { type: 'post-created'; slug: string; categories: string[] }
   | { type: 'post-updated'; oldSlug: string; newSlug: string; categories: string[] }
   | { type: 'post-deleted'; slug: string; categories: string[] }
-  | { type: 'category-changed'; slug: string }
+  /**
+   * `oldSlug` carries the pre-update slug of a renamed category, the way
+   * `post-updated` carries a renamed post's. `UpdateCategorySchema` allows
+   * changing `slug`, and the page cached at the old one sits at a URL that no
+   * longer exists until it is invalidated. Absent for creates and deletes,
+   * which have only ever had the one slug.
+   */
+  | { type: 'category-changed'; slug: string; oldSlug?: string }
   | { type: 'settings-changed' };
 
 export async function revalidateBlogPaths(event: RevalidateEvent): Promise<void> {
@@ -57,6 +64,13 @@ export async function revalidateBlogPaths(event: RevalidateEvent): Promise<void>
       case 'category-changed':
         literal(base);
         literal(`${base}/category/${event.slug}`);
+        if (event.oldSlug && event.oldSlug !== event.slug) {
+          literal(`${base}/category/${event.oldSlug}`);
+        }
+        // Post pages print category names in the badge row and the breadcrumb
+        // trail, so a rename leaves every post filed under that category
+        // showing the old name until something else regenerates it.
+        pattern(`${base}/[slug]`);
         pattern(`${base}/page/[n]`);
         pattern(`${base}/category/[slug]/page/[n]`);
         break;

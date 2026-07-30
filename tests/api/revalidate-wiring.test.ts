@@ -100,6 +100,23 @@ describe('categories and settings fire revalidation', () => {
     expect(revalidateBlogPaths).toHaveBeenCalledWith(expect.objectContaining({ type: 'category-changed' }));
   });
 
+  it('a category PUT that renames the slug carries the pre-update slug as oldSlug', async () => {
+    // The old `/blog/category/<old>` page stays cached at a URL that no longer
+    // resolves unless the event says what the slug used to be — the same
+    // old/new pair the posts PUT handler already sends.
+    const res = await postCategory(authedRequest('POST', { name: 'RV Rename', slug: 'rv-cat-old' }));
+    const { data } = await res.json();
+    revalidateBlogPaths.mockClear();
+
+    await putCategory(authedRequest('PUT', { slug: 'rv-cat-new' }, `?id=${data._id}`));
+
+    expect(revalidateBlogPaths).toHaveBeenCalledWith({
+      type: 'category-changed',
+      slug: 'rv-cat-new',
+      oldSlug: 'rv-cat-old',
+    });
+  });
+
   it('settings PUT fires settings-changed', async () => {
     await putSettings(authedRequest('PUT', { postsPerPage: 12 }));
     expect(revalidateBlogPaths).toHaveBeenCalledWith({ type: 'settings-changed' });

@@ -1,5 +1,6 @@
 import {
   listCategories,
+  getCategoryById,
   getCategoryBySlug,
   createCategory,
   updateCategory,
@@ -80,6 +81,13 @@ export async function PUT(request: Request) {
       return jsonError('VALIDATION_ERROR', errors.join('; '));
     }
 
+    // Read before the write, not after: `updateCategory` returns the document
+    // as it looks *afterwards*, and a rename has to revalidate the page still
+    // cached at the slug it renamed away from. Same shape as the posts PUT
+    // handler, which fetches `existing` up front for exactly this reason.
+    const existing = await getCategoryById(id);
+    if (!existing) return jsonError('NOT_FOUND', 'Category not found', 404);
+
     const category = await updateCategory(id, parsed.data);
     if (!category) return jsonError('NOT_FOUND', 'Category not found', 404);
 
@@ -90,7 +98,11 @@ export async function PUT(request: Request) {
       summary: `Updated category "${category.name}"`,
     });
 
-    await revalidateBlogPaths({ type: 'category-changed', slug: category.slug });
+    await revalidateBlogPaths({
+      type: 'category-changed',
+      slug: category.slug,
+      oldSlug: existing.slug,
+    });
 
     return jsonSuccess(category);
   } catch (error) {

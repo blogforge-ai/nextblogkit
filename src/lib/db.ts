@@ -736,6 +736,17 @@ export async function listCategories(): Promise<Category[]> {
   return (await col.find({}).sort({ order: 1 }).toArray()) as unknown as Category[];
 }
 
+/**
+ * The id-keyed sibling of `getCategoryBySlug`, mirroring `getPostById`. The
+ * `PUT /categories` handler needs the pre-update document — a rename has to
+ * revalidate the page cached at the slug it is renaming away from, and
+ * `updateCategory` returns the document as it looks afterwards.
+ */
+export async function getCategoryById(id: string): Promise<Category | null> {
+  const col = await getCollection('nbk_categories');
+  return (await col.findOne({ _id: new ObjectId(id) })) as unknown as Category | null;
+}
+
 export async function getCategoryBySlug(slug: string): Promise<Category | null> {
   const col = await getCollection('nbk_categories');
   return (await col.findOne({ slug })) as unknown as Category | null;
