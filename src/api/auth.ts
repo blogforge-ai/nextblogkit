@@ -1,8 +1,7 @@
 import { z } from 'zod';
-import { getCollection } from '../lib/db';
 import { getEnvConfig } from '../lib/config';
 import { hashPassword, verifyPassword, MIN_PASSWORD_LENGTH } from '../lib/passwords';
-import { getUserByEmail, getUserById, setUserPassword, toPublicUser } from '../lib/users';
+import { getUserByEmail, getUserById, setUserPassword, toPublicUser, touchLastLogin } from '../lib/users';
 import {
   createSession,
   revokeSession,
@@ -136,14 +135,7 @@ async function login(request: Request): Promise<Response> {
   }
 
   const { token, expiresAt } = await createSession(String(user._id));
-
-  // No helper in users.ts sets this single field — updateUser()'s allowlist
-  // deliberately does not include it, since it is not something a caller ever
-  // legitimately *asks* to change. Written directly here, the way og-image.ts
-  // and other routes already touch collections outside their lib module's
-  // public surface.
-  const usersCol = await getCollection('nbk_users');
-  await usersCol.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });
+  await touchLastLogin(String(user._id));
 
   const res = jsonSuccess(toPublicUser(user));
   res.headers.set('Set-Cookie', sessionCookie(token, expiresAt));

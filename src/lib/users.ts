@@ -195,3 +195,33 @@ export async function countActiveAdmins(): Promise<number> {
   const col = await getCollection('nbk_users');
   return col.countDocuments({ role: 'admin', active: true });
 }
+
+/**
+ * Stamps `lastLoginAt` to now — the one write this field ever gets, so every
+ * `nbk_users` write stays behind this module's boundary rather than a route
+ * reaching past it with its own `getCollection` call (as an earlier version
+ * of Task 4's login route did).
+ *
+ * Deliberately its own export rather than a case in `updateUser`'s
+ * allowlist: `updateUser`'s six fields are all things a *caller* asks to
+ * change (`UpdateUserInput`), and "you just successfully authenticated" is
+ * not caller intent, it is a system fact login records as a side effect of
+ * succeeding — mixing it into that allowlist would make it look like a
+ * request body could set its own `lastLoginAt`, which is exactly the kind of
+ * thing `updateUser`'s allowlist exists to make unrepresentable.
+ *
+ * Best-effort in the same sense as `resolveSession`'s `lastSeenAt` refresh
+ * (`./sessions.ts`): a malformed id or a matchless `_id` is not an error
+ * worth failing the login response over, so this returns `void` rather than
+ * a result the caller has to check.
+ */
+export async function touchLastLogin(id: string): Promise<void> {
+  const col = await getCollection('nbk_users');
+  let objectId: ObjectId;
+  try {
+    objectId = new ObjectId(id);
+  } catch {
+    return;
+  }
+  await col.updateOne({ _id: objectId }, { $set: { lastLoginAt: new Date() } });
+}
