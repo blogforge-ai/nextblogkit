@@ -115,7 +115,7 @@ Leading and trailing slashes are normalised, so `articles`, `/articles` and `/ar
 
 | Key | Default | Notes |
 |---|---|---|
-| `blocks` | all 16 block types | `paragraph`, `heading`, `image`, `codeBlock`, `blockquote`, `bulletList`, `orderedList`, `taskList`, `table`, `embed`, `horizontalRule`, `callout`, `tableOfContents`, `faq`, `howTo`, `html` |
+| `blocks` | all 16 block types | `paragraph`, `heading`, `image`, `codeBlock`, `blockquote`, `bulletList`, `orderedList`, `taskList`, `table`, `embed`, `horizontalRule`, `callout`, `tableOfContents`, `faq`, `howTo`, `html`. **Informational today** — nothing in the package reads this list. `BlogEditor` registers every block type unconditionally, so shortening it does not remove a block from the editor. |
 | `maxImageSize` | `2 * 1024 * 1024` | **Ceiling on the stored result.** Enforced by compression, never by rejection. |
 | `maxUploadSize` | `10 * 1024 * 1024` | **Ceiling on the raw upload.** Enforced by rejection, before the file is buffered. |
 | `imageFormats` | `['jpg','jpeg','png','gif','webp','svg']` | |
@@ -201,7 +201,13 @@ export const config = {
 };
 ```
 
-**What it does.** Resolves *manual* redirects — the ones created from the Redirects admin page or `POST /api/blog/redirects` — for paths outside the blog. A slug-change redirect inside `/blog/[slug]` is already handled, more cheaply and without middleware, by the scaffolded blog catch-all page checking MongoDB directly; this middleware is what makes a manual redirect work anywhere else on the site. The Edge runtime it runs in cannot load the MongoDB driver, so instead it fetches the public redirect manifest (`GET {apiPath}/redirects`, unauthenticated, `ETag`-revalidated — see [api.md](api.md#redirects)) and keeps the parsed map in memory for 60 seconds per instance: one network round trip per instance per minute, a plain map lookup on every other request. If a manifest fetch fails — a cold start, a slow instance, a transient network blip — the middleware fails *open*: it keeps whatever map it already had (or an empty one, on the very first request) and passes the request through unredirected rather than risk taking the whole site down over a redirect table.
+**What it does.** Serves **every** redirect in the table at the edge — manual ones created from the Redirects admin page or `POST /api/blog/redirects`, slug-change ones created automatically, on blog paths and anywhere else on the site alike. It is not scoped to paths outside the blog; it matches whatever the manifest contains against the request path.
+
+The scaffolded blog catch-all page (`/blog/[slug]`) checks MongoDB directly for the blog's own slugs, which is what covers them when this middleware's cache is cold — the very first request to an instance — or when there is no middleware at all, because the file was skipped or never scaffolded. The two overlap on blog paths by design: the middleware is the cheaper of the pair once warm, and the catch-all is the one that cannot be missing.
+
+The Edge runtime it runs in cannot load the MongoDB driver, so instead it fetches the public redirect manifest (`GET {apiPath}/redirects`, unauthenticated, `ETag`-revalidated — see [api.md](api.md#redirects)) and keeps the parsed map in memory for 60 seconds per instance: one network round trip per instance per minute, a plain map lookup on every other request. Concurrent requests that arrive while a refresh is in flight share it rather than each starting their own, so a cold instance makes one fetch, not one per request. That fetch is abandoned after **2 seconds** — middleware sits in front of every matched request, so an unresponsive manifest route must not be able to hold them open.
+
+If a manifest fetch fails — a cold start, a slow instance, a transient network blip, that 2-second timeout — the middleware fails *open*: it keeps whatever map it already had (or an empty one, on the very first request) and passes the request through unredirected rather than risk taking the whole site down over a redirect table.
 
 **The matcher** excludes `_next/`, `favicon.ico`, and common static-asset extensions (`png`, `jpg`, `jpeg`, `gif`, `webp`, `svg`, `ico`, `css`, `js`, `txt`, `xml`), so none of that cost is paid on asset requests. Narrow it further for routes of your own that redirects never need to touch — anything excluded here skips the manifest lookup entirely for that request.
 

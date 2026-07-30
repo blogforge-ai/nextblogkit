@@ -425,7 +425,7 @@ The Markdown body in `llms-full.txt` is rendered from the same block tree the HT
 
 ### `GET /api/blog/og/[slug]`
 
-Generates a branded 1200×630 PNG for a post the first time anyone asks for it — the site name, the post title (word-wrapped), author and date, over a background/accent pair from Settings (`ogBackground`/`ogAccent`, defaulting to `#0f172a`/`#2563eb`). Returns `404` for a slug that doesn't exist or isn't published. The rendered PNG is cached in a dedicated `nbk_og_cache` collection (not the media library) keyed by a hash of the title, author and both colors — editing the title, author or either color regenerates the card on the next request; an unrelated field edit does not. If rendering fails for any reason, the route falls back to `settings.defaultOgImage` if one is configured, otherwise a `404` — never a `500`.
+Generates a branded 1200×630 PNG for a post the first time anyone asks for it — the site name, the post title (word-wrapped), author and date, over a background/accent pair from Settings (`ogBackground`/`ogAccent`, defaulting to `#0f172a`/`#2563eb`). Returns `404` for a slug that doesn't exist or isn't published. The rendered PNG is cached in a dedicated `nbk_og_cache` collection (not the media library), one row per slug, keyed by a hash of everything the card draws: the post title, `BLOGPANEL_SITE_NAME`, the author name, the published date as it is formatted on the card, and both colors. Change any of those and the next request re-renders; change a field the card does not draw and the cached PNG is served as-is. If rendering fails for any reason, the route falls back to `settings.defaultOgImage` if one is configured, otherwise a `404` — never a `500`.
 
 This is also the fallback of last resort in the `og:image` chain `generateMetaTags` builds: `seo.ogImage` (explicit) → the post's cover image → this generated card. Every published post ends up with *some* `og:image`.
 
@@ -526,7 +526,7 @@ import type { Role as RoleLib, Principal as PrincipalLib, Action as ActionLib } 
 import { KNOWN_AI_CRAWLERS, generateRobotsTxt } from 'next-blogpanel/lib';
 import { generateLlmsTxt, generateLlmsFullTxt, eligibleForLlms } from 'next-blogpanel/lib';
 import type { LlmsOptions } from 'next-blogpanel/lib';
-import { normalizeRedirectPath, createRedirect, listRedirects, deleteRedirect, resolveRedirect } from 'next-blogpanel/lib';
+import { normalizeRedirectPath, createRedirect, listRedirects, deleteRedirect, resolveRedirect, reclaimUrl } from 'next-blogpanel/lib';
 import type { CreateRedirectResult } from 'next-blogpanel/lib';
 import { INDEXNOW_ENDPOINT, generateIndexNowKey, pingForSlugs } from 'next-blogpanel/lib';
 
@@ -544,7 +544,7 @@ import { BlogEditor, type BlogEditorProps } from 'next-blogpanel/editor';
 import { SlashCommand, defaultSlashCommands, SUPPORTED_LANGUAGES } from 'next-blogpanel/editor';
 import { FAQ, FAQItem, FAQQuestion, FAQAnswer, HowTo, HowToTitle, HowToStep } from 'next-blogpanel/editor';
 
-// Redirect resolution for paths outside the blog — see docs/configuration.md#redirects-and-middlewarets
+// Edge redirect resolution for every path the manifest covers — see docs/configuration.md#redirects-and-middlewarets
 import { createBlogRedirectMiddleware } from 'next-blogpanel/middleware';
 
 // Route handlers — re-export from your route.ts files
@@ -635,7 +635,26 @@ In 1.1.x, only the master key (`BLOGPANEL_API_KEY`) could create, list or delete
 
 ## Upgrading to 1.3.0
 
-1.3.0 adds the AEO surface described throughout this document — `llms.txt`/`llms-full.txt`, `robots.txt`, IndexNow, redirects, generated OG cards, and AEO checks in the scorer. None of it changes the behaviour of an existing route, and every piece degrades to simply not being there without its scaffolded file — so an upgrade that only bumps the package version breaks nothing. It repeats one exact shape of the 1.2.0 Audit Log gotcha above, in one place, and is otherwise opt-in.
+1.3.0 adds the AEO surface described throughout this document — `llms.txt`/`llms-full.txt`, `robots.txt`, IndexNow, redirects, generated OG cards, and AEO checks in the scorer. Almost all of it is opt-in: it degrades to simply not being there without its scaffolded file. Two things do change behaviour on a version bump alone, and both are below — the **Redirects** nav item (the same shape as the 1.2.0 Audit Log gotcha) and `og:image`.
+
+### `og:image` now points at the OG card route, whether or not you scaffolded it
+
+`generateMetaTags()` used to leave `og:image`/`twitter:image` empty for a post with no `seo.ogImage` and no `coverImage`. It now falls back to `{apiPath}/og/{slug}`, the generated-card route — and that route is `init` scaffolding, not part of the package. **On an install that bumps the version without re-scaffolding, those posts advertise an `og:image` that 404s**, which is worse than the empty one they had before: a social crawler follows it and gets nothing, where before it fell back to whatever the platform does with no image at all.
+
+Do one of these:
+
+- **Scaffold the route** — `app/api/blog/og/[slug]/route.ts` (adjust the `../` depth for a `src/app/` layout):
+
+  ```typescript
+  import '../../../../next-blogpanel.setup';
+  export { GET } from 'next-blogpanel/api/og-image';
+  ```
+
+  Or re-run `init` as shown below, which writes it along with everything else missing.
+
+- **Or give every post an image of its own**, so the fallback is never reached. The chain is `seo.ogImage` → `coverImage.url` → generated card, and anything earlier in it wins. Note that **Settings → `defaultOgImage` does not help here**: `generateMetaTags()` never reads it. It is the OG *route's* own fallback — served as a `302` when card rendering fails — so it only takes effect once the route exists.
+
+Nothing else in 1.3.0 changes the output of a route you already had.
 
 ### Add the Redirects page and route (same trap as Audit Log in 1.2.0)
 
@@ -669,7 +688,7 @@ npx next-blogpanel init --blog-path /blog --admin-path /admin/blog --api-path /a
 
 ### The rest of the AEO surface is opt-in, not nav-linked
 
-Nothing links to `/robots.txt`, `/llms.txt`, `/llms-full.txt`, `{apiPath}/og/[slug]`, `{apiPath}/indexnow.txt` or `middleware.ts` from anywhere the admin panel renders, so skipping them does not produce a 404 trap the way the Redirects page does — they simply don't exist until you add them, the same "not present" degrade every other scaffolded file follows (see [What `init` scaffolds](configuration.md#what-init-scaffolds)). Re-running `init` as above adds all of them at once, alongside `middleware.ts` at the project root (see [configuration.md](configuration.md#redirects-and-middlewarets)).
+Nothing links to `/robots.txt`, `/llms.txt`, `/llms-full.txt`, `{apiPath}/indexnow.txt` or `middleware.ts` from anywhere the admin panel renders, so skipping them does not produce a 404 trap the way the Redirects page does — they simply don't exist until you add them, the same "not present" degrade every other scaffolded file follows (see [What `init` scaffolds](configuration.md#what-init-scaffolds)). `{apiPath}/og/[slug]` is the exception: nothing *links* to it either, but every post's `og:image` now *points* at it — see the section above. Re-running `init` as above adds all of them at once, alongside `middleware.ts` at the project root (see [configuration.md](configuration.md#redirects-and-middlewarets)).
 
 ### Run the migration once more
 
