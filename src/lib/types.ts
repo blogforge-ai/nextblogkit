@@ -2,6 +2,40 @@ import { z } from 'zod';
 import type { ObjectId } from 'mongodb';
 import type { Role, Action } from './permissions';
 
+// ============================================================
+// Page variants (1.4.0) — the closed sets the admin picker offers.
+// ============================================================
+
+export const LISTING_VARIANTS = [
+  'grid', 'list', 'magazine', 'minimal', 'masonry',
+  'split', 'newspaper', 'mosaic', 'timeline',
+] as const;
+export const POST_VARIANTS = ['classic', 'centered', 'split-header', 'minimal'] as const;
+export type ListingVariant = (typeof LISTING_VARIANTS)[number];
+export type PostVariant = (typeof POST_VARIANTS)[number];
+
+/**
+ * A stored variant the enum doesn't know (hand-edited DB, a future version's
+ * value read by an old install) renders the default rather than crashing the
+ * page. `undefined` is the normal "not configured" state and coerces silently;
+ * anything else present-but-unknown is reported once per call.
+ */
+export function coerceListingVariant(value: unknown): ListingVariant {
+  if ((LISTING_VARIANTS as readonly string[]).includes(value as string)) return value as ListingVariant;
+  if (value !== undefined) {
+    console.warn(`[blogpanel] Unknown listing variant ${JSON.stringify(value)} — rendering 'grid'.`);
+  }
+  return 'grid';
+}
+
+export function coercePostVariant(value: unknown): PostVariant {
+  if ((POST_VARIANTS as readonly string[]).includes(value as string)) return value as PostVariant;
+  if (value !== undefined) {
+    console.warn(`[blogpanel] Unknown post variant ${JSON.stringify(value)} — rendering 'classic'.`);
+  }
+  return 'classic';
+}
+
 /**
  * A URL that points at an image this install stores.
  *
@@ -393,6 +427,8 @@ export const BlogSettingsSchema = z.object({
   ogBackground: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a #rrggbb hex color').optional(),
   ogAccent: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'must be a #rrggbb hex color').optional(),
   indexNowEnabled: z.boolean().optional(),
+  listingVariant: z.enum(LISTING_VARIANTS).optional(),
+  postVariant: z.enum(POST_VARIANTS).optional(),
 });
 
 export interface BlogSettings {
@@ -412,6 +448,8 @@ export interface BlogSettings {
   ogBackground?: string;
   ogAccent?: string;
   indexNowEnabled?: boolean;
+  listingVariant?: ListingVariant;
+  postVariant?: PostVariant;
   /** Set by `next-blogpanel migrate`; never accepted from the API. */
   indexNowKey?: string;
 }
