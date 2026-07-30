@@ -26,6 +26,7 @@ Renders a full post: breadcrumbs, header, cover image, body, table of contents, 
 | `showRelatedPosts` | boolean | `true` | |
 | `showShareButtons` | boolean | `true` | |
 | `showReadingProgress` | boolean | `true` | |
+| `variant` | `PostVariant` | `'classic'` | Which of the four admin-selectable post layouts to render — see [Post variants](#post-variants) below |
 | `basePath` | string | `'/blog'` | Blog URL prefix, used for every link the page builds |
 | `siteUrl` | string | `''` | Site origin, e.g. `https://example.com`. Only used to absolutise the JSON-LD URLs |
 | `siteName` | string | `'Blog'` | Publication name for the JSON-LD `isPartOf` node. Pass `BLOGPANEL_SITE_NAME` |
@@ -58,6 +59,19 @@ Pass `siteUrl` if you want the emitted JSON-LD to be valid for crawlers. `BlogPo
 TOC positions: `'sidebar'` is sticky and appears at 1024px and wider, `'top'` is inline above the body, `'none'` renders nothing. The TOC is only rendered when the post has more than two H2/H3/H4 headings, whatever the setting.
 
 Breadcrumbs label the blog level from the last segment of `basePath` — `/articles` produces "Articles", not "Blog".
+
+### Post variants
+
+Four admin-selectable layouts, chosen site-wide in Settings → Appearance (see [configuration.md](configuration.md#appearance)) and passed to the scaffolded `[slug]/page.tsx` as `settings.postVariant`. Each variant is a wrapper class (`nbp-post--<variant>`) plus a preset over the toggles above:
+
+| Variant | Preset |
+|---|---|
+| `classic` | Today's defaults, unchanged |
+| `centered` | `tocPosition: 'top'`, narrow content column |
+| `split-header` | Title and meta run beside the cover image in a header row, content full-width below. The one variant with a real markup delta — a flex wrapper (`nbp-post-header-split`) around the existing header and cover, not a new component |
+| `minimal` | Cover hidden, `tocPosition: 'none'`, related posts and share buttons off |
+
+**Precedence: an explicit prop always wins over the variant's preset, which always wins over the component's own default.** `<BlogPostPage variant="minimal" showShareButtons={true} />` still renders share buttons — the preset only supplies a value for a toggle you didn't pass yourself. `variant` defaults to `'classic'`, which renders byte-identical to pre-1.4.0 output.
 
 ```typescript
 interface BlogPostSlots {
@@ -100,7 +114,8 @@ import { BlogListPage } from 'next-blogpanel/components';
 | `showCategories` | boolean | `true` | |
 | `hideEmptyCategories` | boolean | `false` | Passed to `CategoryList` as `hideEmpty` |
 | `showSearch` | boolean | `true` | |
-| `layout` | `'grid'` \| `'list'` \| `'magazine'` | `'grid'` | |
+| `variant` | `ListingVariant` (nine values) | `'grid'` | Which listing layout to render — see [Listing variants](#listing-variants) below. Wins over `layout` when both are set |
+| `layout` | `'grid'` \| `'list'` \| `'magazine'` | `'grid'` | **Deprecated** — alias for `variant`, kept for pre-1.4.0 call sites. Ignored when `variant` is also set |
 | `basePath` | string | `'/blog'` | |
 | `apiPath` | string | `'/api/blog'` | Used by the search box |
 | `className` | string | `''` | |
@@ -116,6 +131,17 @@ interface BlogListSlots {
   renderCard?: (post: any) => React.ReactNode;
 }
 ```
+
+### Listing variants
+
+Nine admin-selectable layouts, chosen site-wide in Settings → Appearance (see [configuration.md](configuration.md#appearance)) and passed to the scaffolded listing, `page/[n]`, and category pages as `settings.listingVariant`: `grid`, `list`, `magazine` (the three pre-1.4.0 `layout` values, now `variant` values), plus `minimal` (no images, title and date only), `masonry` (staggered CSS-columns tiles), `split` (alternating image left/right), `newspaper` (dense text columns under one full-width lead image), `mosaic` (mixed-size photo tiles), and `timeline` (dated vertical rail).
+
+Every variant renders the same posts through the same `<div className={"nbp-posts-" + variant}>` wrapper around the same `BlogCard`s — no variant needs its own markup, query, or post field. Two knobs pass through to `BlogCard`:
+
+- **`hideImage`** — true for `minimal` and `timeline`; for `newspaper`, true for every card except the first (the lead image).
+- **`split`'s alternating image side is pure CSS** (`nth-child(even)` row reversal on the same `nbp-card-horizontal` markup `list` already renders) — there is no markup difference between `split` and `list` beyond the wrapping class.
+
+**Masonry reads top-to-bottom per column, not left-to-right across the grid.** `masonry` lays cards out with CSS `columns`, which is true of every CSS-columns masonry and not a limitation of this implementation — if your posts carry a meaningful chronological or narrative order, that order will not read straight across rows the way `grid` or `magazine` do.
 
 ```tsx
 <BlogListPage
@@ -142,12 +168,12 @@ import {
 
 | Component | Props |
 |---|---|
-| `BlogCard` | `post`, `layout` (`'vertical'` \| `'horizontal'`), `basePath`, `categories` |
+| `BlogCard` | `post`, `layout` (`'vertical'` \| `'horizontal'`), `hideImage`, `basePath`, `categories` |
 | `BlogSearch` | `apiPath` (`'/api/blog'`), `basePath`, `placeholder`, `onSearch` |
 | `TableOfContents` | `headings: { id, text, level }[]` |
 | `ShareButtons` | `url`, `title` |
 | `ReadingProgressBar` | — |
-| `Pagination` | `currentPage`, `totalPages`, `basePath`, `category` |
+| `Pagination` | `currentPage`, `totalPages`, `basePath`, `category`, `pageHref` |
 | `AuthorCard` | `author: { name, avatar?, bio?, url? }` |
 | `BreadcrumbNav` | `items: { label, href? }[]` |
 | `CategoryList` | `categories`, `activeCategory`, `basePath`, `hideEmpty` |
@@ -160,6 +186,8 @@ Notes:
 - `TableOfContents` tracks the active heading with an `IntersectionObserver`. It takes an already-extracted heading list, not the post.
 - `TagCloud` sizes tags by relative count.
 - `CodeBlock` highlights with Shiki and includes a copy button.
+- `BlogCard`'s `hideImage` suppresses the cover image entirely — used by the image-free listing variants (see [Listing variants](#listing-variants)) and available to any layout of your own that wants a text-only card.
+- `Pagination` builds `?page=` query-string links by default. Pass `pageHref={(page) => …}` to build path-based links instead — what the scaffolded ISR listing templates do since 1.4.0 (see [api.md — Upgrading to 1.4.0](api.md#upgrading-to-140)).
 
 ### Category labels
 

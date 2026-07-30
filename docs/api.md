@@ -304,7 +304,7 @@ See [storage.md](storage.md) for what happens between accepting a file and stori
 | GET | `/api/blog/settings` | Read. Requires auth — this is also what the admin panel uses to validate a key at login. |
 | PUT | `/api/blog/settings` | Update |
 
-Fields: `postsPerPage`, `defaultAuthor`, `defaultOgImage`, `commentSystem` (`none` \| `giscus` \| `disqus`), `commentConfig`, `customCSS`, `analytics.gaId`, `analytics.plausibleDomain`, plus the five **Crawlers & AI** fields new in 1.3.0 — `crawlerPolicy`, `llmsSummary`, `ogBackground`, `ogAccent`, `indexNowEnabled` — see [configuration.md](configuration.md#crawlers--ai) for what each does and its default.
+Fields: `postsPerPage`, `defaultAuthor`, `defaultOgImage`, `commentSystem` (`none` \| `giscus` \| `disqus`), `commentConfig`, `customCSS`, `analytics.gaId`, `analytics.plausibleDomain`, plus the five **Crawlers & AI** fields new in 1.3.0 — `crawlerPolicy`, `llmsSummary`, `ogBackground`, `ogAccent`, `indexNowEnabled` — see [configuration.md](configuration.md#crawlers--ai) for what each does and its default, and the two **Appearance** fields new in 1.4.0 — `listingVariant`, `postVariant` — see [configuration.md](configuration.md#appearance).
 
 `GET` only requires a valid credential, of any role — it is also what the admin panel uses to validate a key at login. `PUT` requires `settings:write` (`admin` or the master key).
 
@@ -735,6 +735,23 @@ The API-side revalidation ships either way and is a harmless no-op on pages that
 ### Pagination URLs changed shape — new scaffolds only
 
 Freshly scaffolded listings paginate at `/blog/page/2` (and `/blog/category/x/page/2`) instead of `/blog?page=2`, because a page that reads query strings can never be static. This applies only to newly scaffolded apps; existing apps keep their query-string pagination untouched, and the `Pagination` component's default behaviour is unchanged — path links appear only when a template passes the new `pageHref` prop. The old `?page=` URLs were never in the sitemap.
+
+### Listing and post variants need `getSettings()` too — new scaffolds only
+
+Freshly scaffolded blog pages read `settings.listingVariant`/`settings.postVariant` (see [configuration.md — Appearance](configuration.md#appearance)) alongside their other data and pass the coerced value through as the `nbp-posts-<variant>` / `nbp-post--<variant>` wrapper class — the same instant-revalidation path every other settings change already uses, so an admin's choice in Settings → Appearance is live before the save response returns.
+
+`init` never overwrites your files, so an app that upgrades the package without re-scaffolding keeps rendering whatever it already does and never reads either field — the Appearance picker will happily save a choice that nothing on the site reflects. To opt in by hand, add the read to each blog page:
+
+```ts
+import { getSettings, coerceListingVariant } from 'next-blogpanel/lib';
+
+const settings = await getSettings();
+const listingVariant = coerceListingVariant(settings.listingVariant);
+```
+
+and use `listingVariant` as the `nbp-posts-<variant>` wrapper class, plus to derive `BlogCard`'s `layout`/`hideImage` props the way the scaffolded templates do (see [components.md — Listing variants](components.md#listing-variants)). The post page's equivalent is `coercePostVariant(settings.postVariant)` from the same read, used as the `nbp-post--<variant>` wrapper class (see [components.md — Post variants](components.md#post-variants)).
+
+This is the same carve-out as the ISR section above: nothing breaks on a bare version bump, but nothing new lights up either until you re-run `init` or add the one-line read yourself.
 
 ## Editor slash commands
 

@@ -159,6 +159,27 @@ All default to `true`: `search`, `relatedPosts`, `readingProgress`, `tableOfCont
 
 Optional async callbacks: `beforePublish(post)`, `afterPublish(post)`, `beforeDelete(post)`, `onMediaUpload(media)`.
 
+## Appearance
+
+Two fields new in 1.4.0 control how the blog looks. Unlike everything in `next-blogpanel.config.ts` above, and like [Crawlers & AI](#crawlers--ai) below, **these are not `next-blogpanel.config.ts` keys.** They live on the **Settings** document in MongoDB (`nbk_settings`) and are edited the same way: Settings → **Appearance** in the admin panel, or `PUT /api/blog/settings` (see [api.md](api.md#settings)). Both are optional; an install that never touches either gets the defaults below.
+
+| Field | Type | Default | What it does |
+|---|---|---|---|
+| `listingVariant` | one of nine listing layouts | `'grid'` | Which layout the scaffolded blog listing, `page/[n]`, and category pages render — `grid`, `list`, `magazine`, `minimal`, `masonry`, `split`, `newspaper`, `mosaic`, `timeline`. See [components.md — Listing variants](components.md#listing-variants) for what each looks like. |
+| `postVariant` | one of four post layouts | `'classic'` | Which layout the scaffolded `[slug]` post page renders — `classic`, `centered`, `split-header`, `minimal`. See [components.md — Post variants](components.md#post-variants). |
+
+The defaults are byte-for-byte today's rendering, so every settings document that predates 1.4.0 keeps meaning what it meant. A stored value outside the known set — a hand-edited database, a downgrade — falls back to the default at the component boundary with a `[blogpanel]` console warning, never a crash.
+
+### The picker
+
+Settings → Appearance renders two groups of CSS-drawn wireframe thumbnails — "Listing layout" (9 tiles) and "Post layout" (4 tiles) — the selected tile ring-highlighted, click to select. There are no screenshots and no live-preview iframe: every thumbnail is a handful of `div`s drawn from the same `--nbp-*` theme tokens the real pages use, so a thumbnail can never drift out of sync with a stylesheet change the way a screenshot would. Selecting a tile stages the choice into the same `settings` object every other section of the page reads and writes — it saves on the same "Save Settings" click as everything else, not through a separate API call.
+
+### Instant effect
+
+Saving Settings fires the same `settings-changed` revalidation event as any other settings change (see [Rendering and caching](#rendering-and-caching) below): every scaffolded blog surface regenerates immediately, so the new look is live before the admin's save response even returns — no deploy, no cache wait, no waiting on the 5-minute safety net.
+
+That only reaches pages that actually read `settings.listingVariant`/`settings.postVariant` in the first place. See [api.md — Upgrading to 1.4.0](api.md#upgrading-to-140) for what an app that upgrades without re-scaffolding needs to add by hand to get there.
+
 ## Crawlers & AI
 
 Five fields new in 1.3.0 control the AEO surface — `llms.txt`, `robots.txt`, generated OG cards and IndexNow. Unlike everything above, **these are not `next-blogpanel.config.ts` keys.** They live on the **Settings** document in MongoDB (`nbk_settings`), the same place `postsPerPage` and `commentSystem` already live, and are edited the same way: Settings → **Crawlers & AI** in the admin panel, or `PUT /api/blog/settings` (see [api.md](api.md#settings)). All five are optional; an install that never touches any of them gets every default below.
