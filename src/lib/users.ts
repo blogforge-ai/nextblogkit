@@ -1,0 +1,179 @@
+import { ObjectId } from 'mongodb';
+import { getCollection } from './db';
+import { hashPassword } from './passwords';
+import type { User, PublicUser } from './types';
+import type { Role } from './permissions';
+
+/**
+ * Strips exactly the two secret fields. Every reader outside this module gets
+ * `PublicUser` — `getUserByEmail`/`getUserById` are the deliberate exceptions,
+ * because login needs the hash and salt to verify against.
+ */
+export function toPublicUser(user: User): PublicUser {
+  const { passwordHash: _passwordHash, passwordSalt: _passwordSalt, ...pub } = user;
+  return pub;
+}
+
+/**
+ * `email` is looked up case-insensitively by lowercasing before every read and
+ * write, rather than a case-insensitive index — so "the stored value" is
+ * always the lowercase form and there is exactly one representation to reason
+ * about, not a stored value plus a matching rule layered over it.
+ */
+export async function createUser(input: {
+  email: string;
+  name: string;
+  role: Role;
+  password: string;
+}): Promise<PublicUser> {
+  const col = await getCollection('nbk_users');
+  const email = input.email.toLowerCase();
+
+  // Application-level dedup, not a unique index: the index on `email` is
+  // Task 2's job (`ensureIndexes`), and this check must hold on its own in
+  // the meantime — a second `createUser` for the same address must fail
+  // regardless of what indexes exist.
+  const existing = await col.findOne({ email });
+  if (existing) {
+    throw new Error(`[blogpanel] createUser: an account with email "${email}" already exists.`);
+  }
+
+  const { hash, salt } = hashPassword(input.password);
+  const now = new Date();
+  const doc = {
+    email,
+    passwordHash: hash,
+    passwordSalt: salt,
+    name: input.name,
+    role: input.role,
+    active: true,
+    createdAt: now,
+    passwordChangedAt: now,
+  };
+
+  const result = await col.insertOne(doc);
+  return toPublicUser({ _id: result.insertedId, ...doc } as unknown as User);
+}
+
+/** Full record, including the hash and salt — login needs them to verify. */
+export async function getUserByEmail(email: string): Promise<User | null> {
+  const col = await getCollection('nbk_users');
+  const doc = await col.findOne({ email: email.toLowerCase() });
+  return (doc as unknown as User) ?? null;
+}
+
+/**
+ * `new ObjectId(id)` throws on anything that isn't 24 hex chars — mirroring
+ * `getPostById`'s cast, but caught rather than left to propagate: a session
+ * or route handler passing through a malformed id (a stale cookie, a tampered
+ * param) gets "no such user" here rather than a 500.
+ */
+export async function getUserById(id: string): Promise<User | null> {
+  const col = await getCollection('nbk_users');
+  let objectId: ObjectId;
+  try {
+    objectId = new ObjectId(id);
+  } catch {
+    return null;
+  }
+  const doc = await col.findOne({ _id: objectId });
+  return (doc as unknown as User) ?? null;
+}
+
+export async function listUsers(): Promise<PublicUser[]> {
+  const col = await getCollection('nbk_users');
+  const docs = (await col.find({}).sort({ createdAt: -1 }).toArray()) as unknown as User[];
+  return docs.map(toPublicUser);
+}
+
+/** Every field `updateUser` may set. `email` is deliberately absent — see the module comment on `UpdateUserSchema`. */
+const UPDATABLE_USER_FIELDS = ['name', 'avatar', 'bio', 'url', 'role', 'active'] as const;
+
+/**
+ * Builds `$set` from the allowlist above — never by spreading `input` — for
+ * the same reason `updatePost` (`./db.ts`, see the comment on `updates`
+ * there) stopped spreading three fix rounds ago: a spread reaches `$set` with
+ * every field the caller sent, allowlisted or not, and the field this
+ * function exists to protect is `email`. `email` is the login identifier;
+ * `UpdateUserInput` has no `email` key at all, but a direct library caller
+ * casting past the type (`as never`, exactly as the test above does) must
+ * still be unable to change it. Building the update by naming each field this
+ * function has actually handled — rather than admitting whatever the input
+ * happens to carry — makes that unrepresentable rather than merely guarded
+ * against.
+ */
+export async function updateUser(
+  id: string,
+  input: {
+    name?: string;
+    avatar?: string;
+    bio?: string;
+    url?: string;
+    role?: Role;
+    active?: boolean;
+  }
+): Promise<PublicUser | null> {
+  const col = await getCollection('nbk_users');
+  let objectId: ObjectId;
+  try {
+    objectId = new ObjectId(id);
+  } catch {
+    return null;
+  }
+
+  const raw = input as Record<string, unknown>;
+  const updates: Record<string, unknown> = {};
+  for (const field of UPDATABLE_USER_FIELDS) {
+    if (raw[field] !== undefined) updates[field] = raw[field];
+  }
+
+  // Ignored rather than written, and never silently: a caller sending
+  // `email` (or anything else outside the allowlist) is owed the news that it
+  // did nothing.
+  const ignored = Object.keys(raw).filter(
+    (key) => !(UPDATABLE_USER_FIELDS as readonly string[]).includes(key)
+  );
+  if (ignored.length) {
+    console.warn(
+      `[blogpanel] updateUser(${id}): ignored ${ignored.length} field(s) an update cannot set: ` +
+        `${ignored.join(', ')}. Updatable: ${UPDATABLE_USER_FIELDS.join(', ')}. email is the login ` +
+        `identifier and never changes through this call — use setUserPassword to rotate credentials.`
+    );
+  }
+
+  if (Object.keys(updates).length > 0) {
+    await col.updateOne({ _id: objectId }, { $set: updates });
+  }
+
+  const doc = await col.findOne({ _id: objectId });
+  return doc ? toPublicUser(doc as unknown as User) : null;
+}
+
+/** Rotates the hash and salt together and stamps `passwordChangedAt`, so the two can never drift apart. */
+export async function setUserPassword(id: string, plain: string): Promise<boolean> {
+  const col = await getCollection('nbk_users');
+  let objectId: ObjectId;
+  try {
+    objectId = new ObjectId(id);
+  } catch {
+    return false;
+  }
+
+  const { hash, salt } = hashPassword(plain);
+  const result = await col.updateOne(
+    { _id: objectId },
+    { $set: { passwordHash: hash, passwordSalt: salt, passwordChangedAt: new Date() } }
+  );
+  return result.matchedCount > 0;
+}
+
+/**
+ * Active admins only. A later lockout guard (deactivating or demoting the
+ * last admin) depends on this counting exactly the accounts that could still
+ * sign in as one — an inactive admin cannot log in and must not count toward
+ * "there is still an admin standing".
+ */
+export async function countActiveAdmins(): Promise<number> {
+  const col = await getCollection('nbk_users');
+  return col.countDocuments({ role: 'admin', active: true });
+}

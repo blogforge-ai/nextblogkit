@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ObjectId } from 'mongodb';
 import type { Role, Action } from './permissions';
+import { MIN_PASSWORD_LENGTH } from './passwords';
 
 // ============================================================
 // Page variants (1.4.0) — the closed sets the admin picker offers.
@@ -713,3 +714,59 @@ export const CreateRedirectSchema = z.object({
   to: z.string().min(1),
   statusCode: z.union([z.literal(301), z.literal(302)]).default(301),
 });
+
+// ============================================================
+// Users (team accounts — 1.3.0)
+// ============================================================
+
+/**
+ * A team account: email+password login, as distinct from the master key and
+ * API tokens in `ApiToken` above. `passwordHash`/`passwordSalt` come from
+ * `./passwords` (scrypt) and never leave this file's boundary — every reader
+ * outside `./users.ts` gets `PublicUser`.
+ */
+export interface User {
+  _id: ObjectId;
+  email: string; // lowercased
+  passwordHash: string;
+  passwordSalt: string;
+  name: string;
+  avatar?: string;
+  bio?: string;
+  url?: string;
+  role: Role;
+  active: boolean;
+  createdAt: Date;
+  passwordChangedAt: Date;
+  lastLoginAt?: Date;
+}
+
+/** What every caller outside `./users.ts` gets back — never the hash or salt. */
+export type PublicUser = Omit<User, 'passwordHash' | 'passwordSalt'>;
+
+export const CreateUserSchema = z.object({
+  email: z.string().email(),
+  name: z.string().min(1),
+  role: z.enum(['admin', 'editor', 'author']),
+  password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`),
+});
+
+/**
+ * Deliberately has no `email`: the login identifier is fixed once a team
+ * account is created. `updateUser` (`./users.ts`) builds its `$set` from an
+ * allowlist of exactly these six fields — never by spreading input — so even
+ * a direct library caller sending `{ email: '...' }` cast past this schema
+ * cannot reach the stored email. See the comment on `updatePost` in `./db.ts`
+ * for the three-round history of what spreading input into `$set` costs.
+ */
+export const UpdateUserSchema = z.object({
+  name: z.string().min(1).optional(),
+  avatar: z.string().optional(),
+  bio: z.string().optional(),
+  url: z.string().optional(),
+  role: z.enum(['admin', 'editor', 'author']).optional(),
+  active: z.boolean().optional(),
+});
+
+export type CreateUserInput = z.infer<typeof CreateUserSchema>;
+export type UpdateUserInput = z.infer<typeof UpdateUserSchema>;
