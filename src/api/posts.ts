@@ -21,6 +21,7 @@ import {
   jsonError,
   requireAuth,
   requirePermission,
+  requireSameOrigin,
   getSearchParams,
   parseIntParam,
 } from './middleware';
@@ -108,6 +109,8 @@ export async function POST(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
     const denied = requirePermission(auth, 'posts:create');
     if (denied) return denied;
 
@@ -162,6 +165,8 @@ export async function PUT(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
 
     const params = getSearchParams(request);
     const id = params.id;
@@ -297,6 +302,8 @@ export async function DELETE(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
     const denied = requirePermission(auth, 'posts:delete');
     if (denied) return denied;
 

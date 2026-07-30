@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { createRedirect, listRedirects, deleteRedirect } from '../lib/redirects';
 import { CreateRedirectSchema } from '../lib/types';
-import { jsonSuccess, jsonError, requireAuth, requirePermission, getSearchParams } from './middleware';
+import { jsonSuccess, jsonError, requireAuth, requirePermission, requireSameOrigin, getSearchParams } from './middleware';
 import { recordAudit, toAuditPrincipal } from '../lib/audit';
 
 /**
@@ -55,6 +55,8 @@ export async function POST(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
     const denied = requirePermission(auth, 'redirects:write');
     if (denied) return denied;
 
@@ -85,6 +87,8 @@ export async function DELETE(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
     const denied = requirePermission(auth, 'redirects:write');
     if (denied) return denied;
 

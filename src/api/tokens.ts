@@ -1,6 +1,6 @@
 import { createApiToken, listApiTokens, deleteApiToken } from '../lib/db';
 import { CreateTokenSchema } from '../lib/types';
-import { jsonSuccess, jsonError, requireAuth, requirePermission, getSearchParams } from './middleware';
+import { jsonSuccess, jsonError, requireAuth, requirePermission, requireSameOrigin, getSearchParams } from './middleware';
 import { recordAudit, toAuditPrincipal } from '../lib/audit';
 
 export async function GET(request: Request) {
@@ -27,6 +27,8 @@ export async function POST(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
     const denied = requirePermission(auth, 'tokens:write');
     if (denied) return denied;
 
@@ -58,6 +60,8 @@ export async function DELETE(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
     const denied = requirePermission(auth, 'tokens:write');
     if (denied) return denied;
 

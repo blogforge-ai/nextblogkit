@@ -1,6 +1,6 @@
 import { getSettings, updateSettings } from '../lib/db';
 import { BlogSettingsSchema } from '../lib/types';
-import { jsonSuccess, jsonError, requireAuth, requirePermission } from './middleware';
+import { jsonSuccess, jsonError, requireAuth, requirePermission, requireSameOrigin } from './middleware';
 import { recordAudit, toAuditPrincipal } from '../lib/audit';
 import { revalidateBlogPaths } from '../lib/revalidate';
 
@@ -21,6 +21,8 @@ export async function PUT(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
     const denied = requirePermission(auth, 'settings:write');
     if (denied) return denied;
 

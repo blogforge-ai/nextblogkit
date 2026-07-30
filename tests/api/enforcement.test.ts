@@ -60,6 +60,37 @@ describe('route enforcement', () => {
 
     expect(unguarded).toEqual([]);
   });
+
+  /**
+   * Fix round 1, Finding 2 (Task 3). `requireSameOrigin` guards cookie-
+   * authenticated mutations against CSRF, but only for a route that actually
+   * calls it — a route that authenticates via `requireAuth` but skips this
+   * call is reachable through nothing more than an ambient session cookie the
+   * instant a browser holds one (Task 4 ships login). This mirrors the
+   * `requirePermission` check above exactly, scanning the same handler slice,
+   * so a future mutating route that forgets either guard fails this suite
+   * rather than shipping unnoticed. See `tests/api/csrf-wiring.test.ts` for
+   * the behavioural counterpart — that the call present actually refuses a
+   * cross-origin request end-to-end.
+   */
+  it('every mutating route handler calls requireSameOrigin in its own body', () => {
+    const files = readdirSync(API_DIR).filter((f) => f.endsWith('.ts') && !PUBLIC_ROUTES.has(f));
+    const unguarded: string[] = [];
+
+    for (const file of files) {
+      const stripped = stripComments(readFileSync(join(API_DIR, file), 'utf-8'));
+
+      for (const verb of VERBS) {
+        const body = handlerBody(stripped, verb);
+        if (body === null) continue; // this file has no handler for this verb
+        if (!/requireSameOrigin\s*\(/.test(body)) {
+          unguarded.push(`${file}:${verb}`);
+        }
+      }
+    }
+
+    expect(unguarded).toEqual([]);
+  });
 });
 
 describe('requirePermission', () => {

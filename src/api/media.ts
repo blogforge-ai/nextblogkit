@@ -14,6 +14,7 @@ import {
   jsonError,
   requireAuth,
   requirePermission,
+  requireSameOrigin,
   getSearchParams,
   parseIntParam,
 } from './middleware';
@@ -49,6 +50,8 @@ export async function POST(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
     const denied = requirePermission(auth, 'media:upload');
     if (denied) return denied;
 
@@ -184,6 +187,8 @@ export async function DELETE(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
     const denied = requirePermission(auth, 'media:delete');
     if (denied) return denied;
 

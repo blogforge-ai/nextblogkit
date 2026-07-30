@@ -7,7 +7,7 @@ import {
   deleteCategory,
 } from '../lib/db';
 import { CreateCategorySchema, UpdateCategorySchema } from '../lib/types';
-import { jsonSuccess, jsonError, requireAuth, requirePermission, getSearchParams } from './middleware';
+import { jsonSuccess, jsonError, requireAuth, requirePermission, requireSameOrigin, getSearchParams } from './middleware';
 import { recordAudit, toAuditPrincipal } from '../lib/audit';
 import { revalidateBlogPaths } from '../lib/revalidate';
 
@@ -33,6 +33,8 @@ export async function POST(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
     const denied = requirePermission(auth, 'categories:write');
     if (denied) return denied;
 
@@ -66,6 +68,8 @@ export async function PUT(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
     const denied = requirePermission(auth, 'categories:write');
     if (denied) return denied;
 
@@ -115,6 +119,8 @@ export async function DELETE(request: Request) {
   try {
     const auth = await requireAuth(request);
     if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
     const denied = requirePermission(auth, 'categories:write');
     if (denied) return denied;
 
