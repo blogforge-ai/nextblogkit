@@ -40,6 +40,63 @@ describe('createBlogRedirectMiddleware', () => {
     expect(await mw(req('/old-page'))).toBeUndefined();
   });
 
+  it('abandons a hanging manifest fetch on a 2s timeout and passes the request through', async () => {
+    // The signal is stubbed rather than waited out so the test does not sit
+    // there for two seconds — but the fetch below never settles on its own, so
+    // it can only complete if the middleware really passed the signal in.
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(((ms: number) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new Error(`stubbed timeout after ${ms}ms`)), 0);
+      return controller.signal;
+    }) as typeof AbortSignal.timeout);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: { signal?: AbortSignal }) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          })
+      )
+    );
+
+    const mw = createBlogRedirectMiddleware({ apiPath: '/api/blog' });
+
+    expect(await mw(req('/old-page'))).toBeUndefined();
+    expect(timeout).toHaveBeenCalledWith(2000);
+  });
+
+  it('single-flight: two concurrent cold requests share one manifest fetch', async () => {
+    let release: (res: Response) => void = () => {};
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { release = resolve; }));
+    vi.stubGlobal('fetch', fetchMock);
+    const mw = createBlogRedirectMiddleware({ apiPath: '/api/blog' });
+
+    // Both start before either can populate the cache — the cold-start
+    // stampede the TTL check alone does not cover.
+    const first = mw(req('/old-page'));
+    const second = mw(req('/old-page'));
+    release(new Response(JSON.stringify(manifest), { status: 200 }));
+
+    const [a, b] = await Promise.all([first, second]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // And the request that joined the in-flight refresh still sees the map.
+    expect(a?.status).toBe(301);
+    expect(b?.status).toBe(301);
+  });
+
+  it('a settled refresh is not held onto: the next cold request after a failure refetches', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('down'))
+      .mockResolvedValueOnce(new Response(JSON.stringify(manifest), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const mw = createBlogRedirectMiddleware({ apiPath: '/api/blog', ttlMs: 0 });
+
+    expect(await mw(req('/old-page'))).toBeUndefined();
+    expect((await mw(req('/old-page')))?.status).toBe(301);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('never redirects requests for the api path itself (no manifest recursion)', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify(manifest), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
