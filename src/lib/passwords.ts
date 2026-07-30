@@ -16,6 +16,15 @@ const SCRYPT_N = 16384;
 const SCRYPT_R = 8;
 const SCRYPT_P = 1;
 const KEY_LENGTH = 64;
+/**
+ * Describes the entropy source, not scrypt's literal input length: these 16
+ * random bytes are hex-encoded below into a 32-character string, and
+ * `scryptSync` treats a string salt as its raw UTF-8 bytes — so scrypt is
+ * actually salted with those 32 bytes (each a hex digit character), not the
+ * 16 this constant names. Nothing is broken by that (the encoding is
+ * deterministic and the entropy is fully preserved either way), but the name
+ * is about where the randomness comes from, not what scrypt receives.
+ */
 const SALT_BYTES = 16;
 
 export const MIN_PASSWORD_LENGTH = 12;

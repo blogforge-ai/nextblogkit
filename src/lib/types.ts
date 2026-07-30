@@ -770,3 +770,23 @@ export const UpdateUserSchema = z.object({
 
 export type CreateUserInput = z.infer<typeof CreateUserSchema>;
 export type UpdateUserInput = z.infer<typeof UpdateUserSchema>;
+
+// ============================================================
+// Sessions (team accounts — 1.3.0)
+// ============================================================
+
+/**
+ * A server-side session for a team account (`./sessions.ts`). `tokenHash` is
+ * the sha256 of the plaintext cookie value — the plaintext itself is never
+ * stored, mirroring `ApiToken.tokenHash` above. `userId` is a `User._id` as a
+ * string, not an `ObjectId`, matching how `Principal` (`./permissions`)
+ * already carries ids elsewhere in this package.
+ */
+export interface Session {
+  _id: ObjectId;
+  tokenHash: string;
+  userId: string;
+  createdAt: Date;
+  expiresAt: Date;
+  lastSeenAt: Date;
+}

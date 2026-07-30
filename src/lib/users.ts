@@ -1,4 +1,4 @@
-import { ObjectId } from 'mongodb';
+import { ObjectId, MongoServerError } from 'mongodb';
 import { getCollection } from './db';
 import { hashPassword } from './passwords';
 import type { User, PublicUser } from './types';
@@ -51,8 +51,26 @@ export async function createUser(input: {
     passwordChangedAt: now,
   };
 
-  const result = await col.insertOne(doc);
-  return toPublicUser({ _id: result.insertedId, ...doc } as unknown as User);
+  // The findOne check above is an application-level dedup, not a guarantee:
+  // once `ensureIndexes()` has created the unique index on `email` (Task 2),
+  // two concurrent createUser calls for the same address can both pass the
+  // findOne (neither has committed yet) and race into insertOne, where the
+  // index — not this function — is what actually stops the second one. That
+  // rejection comes back as a raw MongoServerError (code 11000), a different
+  // shape for the identical logical condition the findOne above already
+  // reports as a plain Error. A caller (Task 5's route handler maps
+  // createUser throwing to a 409) must see one recognizable shape regardless
+  // of which of the two guards caught it, so the driver's error is caught here
+  // and re-thrown as the exact same message the findOne check produces above.
+  try {
+    const result = await col.insertOne(doc);
+    return toPublicUser({ _id: result.insertedId, ...doc } as unknown as User);
+  } catch (error) {
+    if (error instanceof MongoServerError && error.code === 11000) {
+      throw new Error(`[blogpanel] createUser: an account with email "${email}" already exists.`);
+    }
+    throw error;
+  }
 }
 
 /** Full record, including the hash and salt — login needs them to verify. */

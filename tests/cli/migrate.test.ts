@@ -264,3 +264,38 @@ describe('migrate — IndexNow key', () => {
     expect(settings?.indexNowKey).toBe('existing-key-untouched');
   });
 });
+
+/**
+ * 1.2.x → 1.3.0: sessions' own TTL index on `expiresAt`. Not operator
+ * configurable like the audit trail's above — there is no environment
+ * variable for it — so this is a plain `createIndex()` with none of the
+ * audit index's drop-and-recreate dance; see the comment in `migrate.ts`.
+ */
+describe('migrate — session TTL index', () => {
+  beforeEach(async () => {
+    const db = await getDb();
+    await db.collection('nbk_sessions').dropIndexes().catch(() => {});
+  });
+
+  it('creates a TTL index on expiresAt with expireAfterSeconds: 0', async () => {
+    await migrate();
+
+    const db = await getDb();
+    const indexes = await db.collection('nbk_sessions').indexes();
+    const idx = indexes.find((i) => i.key.expiresAt === 1);
+    expect(idx).toBeDefined();
+    expect(idx!.expireAfterSeconds).toBe(0);
+  });
+
+  it('running migrate() twice is stable — exactly one index on expiresAt', async () => {
+    await migrate();
+    const db = await getDb();
+    const first = await db.collection('nbk_sessions').indexes();
+
+    await migrate();
+    const second = await db.collection('nbk_sessions').indexes();
+
+    expect(second).toEqual(first);
+    expect(second.filter((i) => i.key.expiresAt === 1)).toHaveLength(1);
+  });
+});

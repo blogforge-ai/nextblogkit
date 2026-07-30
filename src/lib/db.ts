@@ -70,6 +70,13 @@ export async function ensureIndexes(): Promise<void> {
   await tokens.createIndex({ tokenHash: 1 }, { unique: true });
   await tokens.createIndex({ createdAt: -1 });
 
+  const users = database.collection('nbk_users');
+  await users.createIndex({ email: 1 }, { unique: true });
+
+  const sessions = database.collection('nbk_sessions');
+  await sessions.createIndex({ tokenHash: 1 }, { unique: true });
+  await sessions.createIndex({ userId: 1 });
+
   const redirects = database.collection('nbk_redirects');
   await redirects.createIndex({ from: 1 }, { unique: true });
 

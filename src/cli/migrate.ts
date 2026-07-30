@@ -267,6 +267,24 @@ export async function migrate(): Promise<void> {
     console.log('  ✓ Generated IndexNow key');
   }
 
+  // 1.2.x → 1.3.0: sessions' own TTL index, on `expiresAt` — every session
+  // already carries the moment it expires (`createSession` sets it from
+  // `SESSION_TTL_DAYS`), so `expireAfterSeconds: 0` tells Mongo to delete a
+  // document the instant its own `expiresAt` is in the past, rather than
+  // repeating a fixed window here that could drift from the one actually
+  // written. Unlike the audit trail's retention just below, this window is
+  // not operator-configurable — there is no environment variable for it, and
+  // there is no reason for one: an expired session is never something an
+  // operator has a reason to keep around longer. A plain `createIndex()` is
+  // therefore enough, with none of the audit index's drop-and-recreate dance:
+  // `nbk_sessions` is new in this release, so no deployment has ever had an
+  // `expiresAt` index on it to disagree with, and `createIndex()` only throws
+  // `IndexOptionsConflict` when redefining `expireAfterSeconds` on an index
+  // that already exists — which cannot happen here. Same reasoning as the
+  // `nbk_og_cache` TTL index in `ensureIndexes()` (`../lib/db.ts`).
+  const sessionsCol = db.collection('nbk_sessions');
+  await sessionsCol.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
   // 1.1.x → 1.2.0: the audit trail's retention window, as a TTL index on
   // `at`. Read from BLOGPANEL_AUDIT_RETENTION_DAYS — the environment, not
   // `next-blogpanel.config.ts`, because this process cannot read that file

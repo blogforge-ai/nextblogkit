@@ -4,7 +4,7 @@ import {
   updateUser, setUserPassword, countActiveAdmins, toPublicUser,
 } from '../../src/lib/users';
 import { verifyPassword } from '../../src/lib/passwords';
-import { getCollection } from '../../src/lib/db';
+import { getCollection, ensureIndexes } from '../../src/lib/db';
 
 beforeEach(async () => {
   await (await getCollection('nbk_users')).deleteMany({});
@@ -34,6 +34,47 @@ describe('createUser', () => {
   it('refuses a duplicate email regardless of case', async () => {
     await createUser(input());
     await expect(createUser(input({ email: 'PRIYA@example.com' }))).rejects.toThrow();
+  });
+
+  /**
+   * The `findOne` dedup check above only holds when it runs alone. Once
+   * `ensureIndexes()` has built the unique index on `email` (Task 2), a
+   * second write for the same address can race past `findOne` — both see "no
+   * existing user" before either has inserted — and be stopped by the index
+   * instead, which fails `insertOne` with a raw `MongoServerError` (code
+   * 11000), not the plain `Error` the `findOne` branch throws. `createUser`
+   * catches that driver error and re-throws the identical message so a caller
+   * sees one recognizable shape regardless of which guard actually caught the
+   * duplicate.
+   *
+   * Firing two concurrent `createUser` calls for the same address reproduces
+   * this for real, rather than asserting it by inspection: both calls' async
+   * bodies run up to their own `await col.findOne(...)` before either's
+   * response has come back (the two calls are issued back-to-back on the
+   * event loop, and even an in-memory Mongo round trip is not instantaneous),
+   * so in practice one of them is always resolved by the unique index, not by
+   * `findOne`. Either way, this test's assertions hold — precisely the point:
+   * the shape is the same no matter which guard caught it.
+   */
+  it('a concurrent duplicate write races past findOne, but still fails with the same message', async () => {
+    await ensureIndexes();
+
+    const results = await Promise.allSettled([createUser(input()), createUser(input())]);
+
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter(
+      (r): r is PromiseRejectedResult => r.status === 'rejected'
+    );
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0].reason as Error).message).toBe(
+      '[blogpanel] createUser: an account with email "priya@example.com" already exists.'
+    );
+
+    const rows = await (await getCollection('nbk_users'))
+      .find({ email: 'priya@example.com' })
+      .toArray();
+    expect(rows).toHaveLength(1);
   });
 });
 
