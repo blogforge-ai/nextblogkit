@@ -671,7 +671,15 @@ export type AuditAction = Action | 'posts:update:own';
 export interface AuditEntry {
   _id: ObjectId;
   at: Date;
-  principal: { kind: 'master' | 'token'; id?: string; name?: string; role?: Role };
+  /**
+   * Widened for `'user'` (team accounts, 1.3.0) alongside `'master'`/`'token'`.
+   * Deliberately still not `Principal` itself — see `toAuditPrincipal` in
+   * `./audit` for why the stored shape maps rather than re-exports: a `user`
+   * principal's `email` is the login identifier, not the human-readable label
+   * this log wants, so the audit `name` is `User.name`, exactly as the
+   * `token` arm already stores its own `name` rather than an id-shaped value.
+   */
+  principal: { kind: 'master' | 'token' | 'user'; id?: string; name?: string; role?: Role };
   action: AuditAction;
   resource: {
     type: 'post' | 'category' | 'media' | 'settings' | 'token' | 'redirect';

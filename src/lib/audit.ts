@@ -10,11 +10,16 @@ import type { AuditEntry, AuditListQuery } from './types';
  * rather than inventing placeholder values for fields a master-key request
  * never had. Route handlers call this once, right before `recordAudit`,
  * rather than each building the object by hand.
+ *
+ * The `user` arm stores `name`, not `email`: `email` is the login
+ * identifier, but this log's `name` field is read by an operator as "who did
+ * this", the same human-readable role `name` already plays for `token` —
+ * `Priya`, not `priya@example.com`. A `user` principal carries both; only
+ * the readable one belongs here.
  */
 export function toAuditPrincipal(principal: Principal): AuditEntry['principal'] {
-  return principal.kind === 'master'
-    ? { kind: 'master' }
-    : { kind: 'token', id: principal.id, name: principal.name, role: principal.role };
+  if (principal.kind === 'master') return { kind: 'master' };
+  return { kind: principal.kind, id: principal.id, name: principal.name, role: principal.role };
 }
 
 /**

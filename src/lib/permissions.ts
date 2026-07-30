@@ -2,12 +2,19 @@ export type Role = 'admin' | 'editor' | 'author';
 
 /**
  * Who is making a request. A discriminated union specifically so 1.3.0 can add
- * `{ kind: 'user'; id; email; role }` without touching a single route — the
- * permission layer reads `role`, which every kind carries.
+ * `{ kind: 'user'; id; email; name; role }` without touching a single route —
+ * the permission layer reads `role`, which every kind carries.
+ *
+ * `user` is a team account authenticated by session cookie (`requireAuth`'s
+ * session branch, `src/api/middleware.ts`) — distinct from `token`, which is
+ * a Bearer-authenticated API token. Both carry `id`/`name`/`role`; `user`
+ * additionally carries `email`, the login identifier, which a token has no
+ * equivalent of.
  */
 export type Principal =
   | { kind: 'master' }
-  | { kind: 'token'; id: string; name: string; role: Role };
+  | { kind: 'token'; id: string; name: string; role: Role }
+  | { kind: 'user'; id: string; email: string; name: string; role: Role };
 
 /**
  * Every action the panel can gate behind a role. This is the closed set:
@@ -17,7 +24,8 @@ export type Principal =
 export type Action =
   | 'posts:create' | 'posts:update:any' | 'posts:delete' | 'posts:publish'
   | 'categories:write' | 'media:upload' | 'media:delete'
-  | 'settings:write' | 'tokens:write' | 'audit:read' | 'redirects:write';
+  | 'settings:write' | 'tokens:write' | 'audit:read' | 'redirects:write'
+  | 'users:write';
 
 /**
  * The permission table. This is the single source of truth for what each
@@ -27,12 +35,19 @@ export type Action =
  * editing an owned post is governed by `canEditPost` (Task 5), a separate
  * predicate reached only after this role check passes. Authors cannot
  * delete at all, owned or not.
+ *
+ * `users:write` (managing team accounts — who else can sign in, and as what
+ * role) is `admin`-only, granted to neither `editor` nor `author`: it is a
+ * step up from every other action here, which governs content. A non-admin
+ * who could create or promote accounts could hand themselves admin through
+ * a second account, making every other restriction in this table advisory.
  */
 const GRANTS: Record<Role, readonly Action[]> = {
   admin: [
     'posts:create', 'posts:update:any', 'posts:delete', 'posts:publish',
     'categories:write', 'media:upload', 'media:delete',
     'settings:write', 'tokens:write', 'audit:read', 'redirects:write',
+    'users:write',
   ],
   editor: [
     'posts:create', 'posts:update:any', 'posts:delete', 'posts:publish',
