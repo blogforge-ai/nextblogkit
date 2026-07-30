@@ -6,7 +6,25 @@ import { requirePermission } from '../../src/api/middleware';
 const API_DIR = join(process.cwd(), 'src', 'api');
 // media-file.ts is deliberately public: it serves post images to anonymous
 // readers. See the comment at the top of that file.
-const PUBLIC_ROUTES = new Set(['media-file.ts', 'sitemap.ts', 'rss.ts', 'middleware.ts']);
+//
+// auth.ts (Task 4) is exempt for a different, structural reason rather than
+// a security one: it is one exported `POST`/`GET` per the route's own
+// comment ("one file, four behaviours"), dispatching to a separate
+// `login`/`logout`/`changePassword`/`me` function per action. The scan below
+// slices each exported handler's OWN source text between its
+// `export async function VERB` line and the next one — it cannot see into a
+// function that handler merely calls, so it would never find the
+// `requirePermission`/`requireSameOrigin` calls that genuinely are there, one
+// call site per action, inside those un-exported functions. `login` also has
+// no `requirePermission` call at all by design: signing in is not gated by
+// the role permission table (there is no such thing as a role permitted to
+// log in), and `logout`/`changePassword` are self-service actions gated by
+// `requireAuth` alone, not by a role grant either — so this file would never
+// satisfy the requirePermission scan even if the text-slicing limitation
+// were fixed. `tests/api/auth.test.ts` is the direct behavioural proof for
+// this file instead — both the uniform-failure guarantee and, for
+// `requireSameOrigin`, that a cross-origin mutation is actually refused.
+const PUBLIC_ROUTES = new Set(['media-file.ts', 'sitemap.ts', 'rss.ts', 'middleware.ts', 'auth.ts']);
 const VERBS = ['POST', 'PUT', 'PATCH', 'DELETE'] as const;
 
 /**

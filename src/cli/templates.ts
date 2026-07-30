@@ -940,6 +940,11 @@ export default function AdminAudit() {
 `,
     },
     {
+      path: `${apiDir}/auth/[action]/route.ts`,
+      content: `export { GET, POST } from 'next-blogpanel/api/auth';
+`,
+    },
+    {
       path: `${apiDir}/audit/route.ts`,
       content: `export { GET } from 'next-blogpanel/api/audit';
 `,
