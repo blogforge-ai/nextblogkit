@@ -72,6 +72,23 @@ export async function ensureIndexes(): Promise<void> {
 
   const redirects = database.collection('nbk_redirects');
   await redirects.createIndex({ from: 1 }, { unique: true });
+
+  // Generated OG cards regenerate lazily on next request (src/api/og-image.ts),
+  // so nothing needs to actively clean up `nbk_og_cache` rows a slug rename or
+  // post delete orphans — but nothing was deleting them either, so the
+  // collection only ever grew. A TTL index bounds it the same way the audit
+  // trail is bounded, just with a fixed 30-day window rather than a
+  // configurable one: unlike the audit trail (a record of who did what, which
+  // an operator may have a compliance reason to keep for years), a cached PNG
+  // has no retention requirement, so there is no equivalent to
+  // `BLOGPANEL_AUDIT_RETENTION_DAYS` to preserve. Plain `createIndex()` here —
+  // not the drop-and-recreate dance `migrate()` does for the audit TTL index
+  // — is safe specifically because no `at` index has ever existed on this
+  // collection in any deployment; `createIndex()` only throws
+  // `IndexOptionsConflict` when redefining `expireAfterSeconds` on an index
+  // that already exists, which cannot happen here.
+  const ogCache = database.collection('nbk_og_cache');
+  await ogCache.createIndex({ at: 1 }, { expireAfterSeconds: 30 * 86400 });
 }
 
 // ============================================================
