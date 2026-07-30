@@ -37,9 +37,22 @@ let fontConfigured = false;
  * font before the first render. THE RISK CALLED OUT IN THE SPEC lives here:
  * if a host proves unable to honour FONTCONFIG_FILE, swap this module's
  * internals for satori behind the same renderOgCard signature.
+ *
+ * `FONTCONFIG_FILE` is a single process-wide environment variable, so setting
+ * it here can stomp on a value the consuming app (or any other library that
+ * also renders SVG text through sharp/libvips in the same process) already
+ * configured for its own reasons. If one is already set when this module
+ * first renders, it is left alone — see docs/api.md's OG card section.
  */
 function ensureFontConfigured(): void {
   if (fontConfigured) return;
+  if (process.env.FONTCONFIG_FILE) {
+    // Someone else's config wins; this module's font is not guaranteed to be
+    // resolvable through it, but overwriting a value another part of the
+    // process depends on would be worse than that.
+    fontConfigured = true;
+    return;
+  }
   const dir = assetsDir();
   const confPath = path.join(tmpdir(), 'nbp-fonts.conf');
   writeFileSync(

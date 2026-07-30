@@ -431,6 +431,8 @@ This is also the fallback of last resort in the `og:image` chain `generateMetaTa
 
 **Deployment note:** the renderer draws SVG text through `sharp`/`libvips`, which resolves fonts via fontconfig — something serverless Linux images don't reliably ship. The package bundles its own OFL-licensed font and points fontconfig at it before the first render, but this is environment-dependent by nature and is this release's single highest-risk piece of infrastructure. **Before relying on this in production, run `pnpm vitest run tests/lib/og-image.test.ts` on your actual deploy target's platform/image** (not just your dev machine) as a smoke check — it renders a real card and asserts a non-empty, correctly-sized PNG. If it fails on your host, see the note in `src/lib/og-image.ts`: the renderer's internals are meant to swap to [Satori](https://github.com/vercel/satori) behind the same `renderOgCard` function signature without anything above it changing.
 
+**`FONTCONFIG_FILE` is process-wide.** The first OG card render sets `process.env.FONTCONFIG_FILE` to point fontconfig at the bundled font — for the whole Node process, not just this module. If your app (or another dependency) also renders SVG text through `sharp`/`libvips` and needs its own fontconfig setup, that render will see this package's font config too. The module respects a `FONTCONFIG_FILE` you've already set before the first OG card render runs — it will not overwrite it — so the workaround is to set `FONTCONFIG_FILE` yourself (pointing at a config that includes whatever fonts your own rendering needs, plus this package's bundled font if you still want cards to render) before anything in your app requests an OG card.
+
 ### `GET /api/blog/indexnow.txt`
 
 Serves the site's IndexNow key as plain text — see [IndexNow](#indexnow) below for what it's for. Returns `404` if `next-blogpanel migrate` hasn't generated a key yet.
@@ -559,9 +561,16 @@ export { GET, POST, DELETE } from 'next-blogpanel/api/redirects';
 export { GET } from 'next-blogpanel/api/sitemap';
 export { GET } from 'next-blogpanel/api/rss';
 export { GET } from 'next-blogpanel/api/robots-txt';
-export { GET, GET_FULL } from 'next-blogpanel/api/llms-txt';
 export { GET } from 'next-blogpanel/api/indexnow-txt';
 export { GET } from 'next-blogpanel/api/og-image';
+
+// llms.txt and llms-full.txt are two different routes, so — unlike every
+// other line above — they need two separate route.ts files, not one:
+//   app/llms.txt/route.ts:      export { GET } from 'next-blogpanel/api/llms-txt';
+//   app/llms-full.txt/route.ts: export { GET_FULL as GET } from 'next-blogpanel/api/llms-txt';
+// `export { GET, GET_FULL }` from a single file is not valid Next.js route
+// handler shape — GET_FULL is not a name Next's route validation recognizes,
+// and the two files serve different URLs regardless.
 
 // Styles
 import 'next-blogpanel/styles/blog.css';
