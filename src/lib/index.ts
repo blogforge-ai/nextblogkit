@@ -64,6 +64,7 @@ export {
   listRedirects,
   deleteRedirect,
   resolveRedirect,
+  reclaimUrl,
 } from './redirects';
 export type { CreateRedirectResult } from './redirects';
 export { INDEXNOW_ENDPOINT, generateIndexNowKey, pingForSlugs } from './indexnow';

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { createRedirect, listRedirects, deleteRedirect, resolveRedirect, normalizeRedirectPath } from '../../src/lib/redirects';
+import { createRedirect, listRedirects, deleteRedirect, resolveRedirect, normalizeRedirectPath, reclaimUrl } from '../../src/lib/redirects';
 import { createPost, getCollection } from '../../src/lib/db';
 
 const make = (from: string, to: string, source: 'manual' | 'slug-change' = 'manual') =>
@@ -56,6 +56,31 @@ describe('createRedirect hygiene', () => {
     expect(all[0].to).toBe('/blog/c');
   });
 
+  it('no chains in the reverse creation order either: creating A→B while B→C exists stores A→C', async () => {
+    // The mirror image of the case above, and the one the chain rule missed:
+    // it only rewrote rows pointing *at* the new `from`, so a redirect created
+    // after the one it targets stored two hops. A visitor following A landed
+    // on B and was redirected again.
+    await make('/blog/b', '/blog/c');
+    await make('/blog/a', '/blog/b');
+
+    expect((await resolveRedirect('/blog/a'))?.to).toBe('/blog/c');
+    // …and B is still there, pointing where it always did — flattening A is
+    // not licence to rewrite the table.
+    expect((await resolveRedirect('/blog/b'))?.to).toBe('/blog/c');
+  });
+
+  it('flattens a target that redirects onward without disturbing an unrelated inbound redirect', async () => {
+    await make('/blog/one', '/blog/two');   // inbound: points at /blog/three's future from
+    await make('/blog/three', '/blog/four');
+    await make('/blog/two', '/blog/three'); // resolves through three → four
+
+    expect((await resolveRedirect('/blog/two'))?.to).toBe('/blog/four');
+    // The no-chain rule then pulls the inbound one along to the same target.
+    expect((await resolveRedirect('/blog/one'))?.to).toBe('/blog/four');
+    expect(await listRedirects()).toHaveLength(3);
+  });
+
   it('rename A→B then B→A leaves no redirects at all', async () => {
     await make('/blog/a', '/blog/b', 'slug-change');
     await make('/blog/b', '/blog/a', 'slug-change');
@@ -64,6 +89,29 @@ describe('createRedirect hygiene', () => {
     // …and the chain rule rewrote nothing. Assert the observable contract:
     expect((await resolveRedirect('/blog/b'))?.to).toBe('/blog/a');
     expect(await resolveRedirect('/blog/a')).toBeNull();
+  });
+});
+
+describe('reclaimUrl', () => {
+  it('deletes the redirect sitting at a path and reports how many it removed', async () => {
+    await make('/blog/taken', '/blog/elsewhere');
+
+    expect(await reclaimUrl('/blog/taken')).toBe(1);
+    expect(await resolveRedirect('/blog/taken')).toBeNull();
+  });
+
+  it('normalises the path it is given, and is a no-op when nothing sits there', async () => {
+    await make('/blog/taken', '/blog/elsewhere');
+
+    expect(await reclaimUrl('blog/taken/')).toBe(1);
+    expect(await reclaimUrl('/blog/taken')).toBe(0);
+  });
+
+  it('leaves redirects that only point at the path alone — they are the ones keeping links alive', async () => {
+    await make('/blog/old', '/blog/reclaimed');
+
+    expect(await reclaimUrl('/blog/reclaimed')).toBe(0);
+    expect((await resolveRedirect('/blog/old'))?.to).toBe('/blog/reclaimed');
   });
 });
 

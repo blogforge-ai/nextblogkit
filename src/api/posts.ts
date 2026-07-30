@@ -12,7 +12,7 @@ import { unmatchedCategoryWarning, invalidCategoryValuesWarning } from '../lib/c
 import { CreatePostSchema, UpdatePostSchema, type PostStatus, type AuditAction } from '../lib/types';
 import { canEditPost } from '../lib/permissions';
 import { recordAudit, toAuditPrincipal } from '../lib/audit';
-import { createRedirect } from '../lib/redirects';
+import { createRedirect, reclaimUrl } from '../lib/redirects';
 import { pingForSlugs } from '../lib/indexnow';
 import { getConfig } from '../lib/config';
 import {
@@ -129,9 +129,12 @@ export async function POST(request: Request) {
     // client-supplied one (an impersonation attempt) never reaches here.
     const post = await createPost(parsed.data, undefined, auth.principal);
 
-    // Best-effort, fire-and-forget: a search engine being unreachable must
-    // never fail or delay this response. See lib/indexnow.ts.
     if (post.status === 'published') {
+      // A published post owns its URL: see the comment in the PUT handler.
+      await reclaimUrl(`${getConfig().basePath}/${post.slug}`);
+
+      // Best-effort, fire-and-forget: a search engine being unreachable must
+      // never fail or delay this response. See lib/indexnow.ts.
       void pingForSlugs([post.slug]);
     }
 
@@ -200,6 +203,25 @@ export async function PUT(request: Request) {
 
     const post = await updatePost(id, parsed.data);
     if (!post) return jsonError('NOT_FOUND', 'Post not found', 404);
+
+    // A published post owns its URL. `createRedirect()` refuses to shadow a
+    // live post, but that check only covers one of the two orders these events
+    // arrive in: a redirect created while this post was a draft, or left behind
+    // by another post's rename onto this slug, is already sitting at the URL by
+    // the time the post gets published there — and the scaffolded middleware and
+    // blog catch-all both 301 on it, sending every visitor away from live
+    // content. Publishing, renaming, and every other save of a published post
+    // therefore take the URL back. Awaited, not fire-and-forget: the redirect
+    // has to be gone before this response says the post is live.
+    //
+    // Runs *before* the slug-change redirect below, which matters when the URL
+    // being reclaimed had a redirect on it: `createRedirect()` resolves its
+    // target through the table, so a stale `/blog/new → /blog/elsewhere` left in
+    // place would make the new `/blog/old → /blog/new` redirect point at
+    // `/blog/elsewhere` instead of at this post.
+    if (post.status === 'published') {
+      await reclaimUrl(`${getConfig().basePath}/${post.slug}`);
+    }
 
     // A slug change on a published post must not break inbound links: create
     // the 301 as a side effect of the save, attributed to the saver (spec §3.2).

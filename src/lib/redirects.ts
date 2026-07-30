@@ -43,14 +43,41 @@ export async function createRedirect(input: {
 
   const col = await getCollection('nbk_redirects');
 
-  // No loops: creating X→Y removes any existing Y→X.
+  // No loops: creating X→Y removes any existing Y→X. This runs *before* the
+  // target is resolved below, and the order is the whole behaviour of a rename
+  // back to a previous slug: with Y→X deleted first, X→Y is stored as asked.
+  // Resolving first instead would follow Y→X and refuse X→Y as a self-redirect,
+  // leaving the post's old URL pointing at a slug it no longer uses.
   await col.deleteMany({ from: to, to: from });
 
-  // No chains: anything that pointed at `from` now points at `to` directly.
-  await col.updateMany({ to: from }, { $set: { to } });
+  // No chains, in either creation order. The rule below only rewrites rows that
+  // point *at* the new `from`; a redirect created before the one it targets
+  // needs the mirror image — creating A→B while B→C exists stored A→B→C, and a
+  // visitor following A was redirected twice. Resolve the target through the
+  // table once and store where it actually ends up. One hop is enough: this
+  // rule plus the one below are what keep the table free of longer chains.
+  const onward = (await col.findOne({ from: to })) as { to?: string } | null;
+  const target = typeof onward?.to === 'string' ? onward.to : to;
+
+  // Both checks above, re-run against the resolved target. Neither can fire
+  // today — the loop deletion removed the only row whose `to` could have been
+  // `from` — but they are what makes the resolution safe to change: a target
+  // that resolves back to `from` is a loop, and the chain rewrite below would
+  // otherwise turn a `target`→`from` row into a row pointing at itself.
+  if (from === target) {
+    return {
+      ok: false, code: 'SELF_REDIRECT',
+      message: `${to} already redirects to ${from}, so a redirect from ${from} to ${to} would loop forever.`,
+    };
+  }
+  await col.deleteMany({ from: target, to: from });
+
+  // No chains: anything that pointed at `from` now points at the target directly.
+  await col.updateMany({ to: from }, { $set: { to: target } });
 
   const doc = {
-    from, to,
+    from,
+    to: target,
     statusCode: input.statusCode ?? (301 as const),
     source: input.source,
     createdBy: input.createdBy,
@@ -60,6 +87,28 @@ export async function createRedirect(input: {
   await col.updateOne({ from }, { $set: doc }, { upsert: true });
   const stored = await col.findOne({ from });
   return { ok: true, redirect: stored as unknown as Redirect };
+}
+
+/**
+ * Removes any redirect sitting *at* `path`, so a live page owns its own URL.
+ * Returns how many rows were removed.
+ *
+ * The counterpart to the no-shadow rule in `createRedirect()`, which only runs
+ * when a redirect is created and therefore only guards one of the two orders
+ * these events arrive in. A redirect whose `from` is a post's URL can be
+ * perfectly legal when it is written — the post is still a draft, or the URL
+ * was left behind by a different post's rename — and become a redirect away
+ * from live content the moment something is published there. Whatever the
+ * scaffolded middleware and blog catch-all find at that path wins over the
+ * post, so publishing has to take the URL back.
+ *
+ * Only rows whose `from` matches are touched. Rows pointing *to* `path` are
+ * exactly the ones keeping old inbound links working and must survive.
+ */
+export async function reclaimUrl(path: string): Promise<number> {
+  const col = await getCollection('nbk_redirects');
+  const res = await col.deleteMany({ from: normalizeRedirectPath(path) });
+  return res.deletedCount ?? 0;
 }
 
 export async function listRedirects(): Promise<Redirect[]> {

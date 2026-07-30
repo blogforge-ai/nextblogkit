@@ -378,12 +378,14 @@ Recording an author's edit as `posts:update:any` would put an action against a p
 
 ### Hygiene rules
 
-`POST` enforces three rules server-side, refusing with a `400` and a `code` your integration can match on when a request would violate one:
+`POST` enforces four rules server-side, refusing with a `400` and a `code` your integration can match on when a request would violate one:
 
 1. **No self-redirects.** `from === to` is refused as `SELF_REDIRECT` — it would loop forever.
-2. **No chains.** Creating `B → C` rewrites any existing `A → B` to `A → C` directly, rather than leaving a `A → B → C` hop for a client to follow twice.
-3. **No loops.** Creating `X → Y` deletes any existing `Y → X` — renaming a slug back to what it was cleanly undoes the redirect that renaming it away created.
+2. **No chains, in either creation order.** Creating `B → C` rewrites any existing `A → B` to `A → C`; creating `A → B` while `B → C` already exists stores `A → C` outright. Either way what gets saved is one hop to where the target actually ends up, never an `A → B → C` a client has to follow twice.
+3. **No loops.** Creating `X → Y` deletes any existing `Y → X` — renaming a slug back to what it was cleanly undoes the redirect that renaming it away created. This is resolved before rule 2, so a rename back to a previous slug is stored as asked rather than refused for pointing at itself.
 4. **No shadowing.** Creating a redirect whose `from` is the URL of a currently-published post is refused as `SHADOWS_LIVE_POST`. A redirect can never hide real content; unpublish the post or choose another path.
+
+Rule 4 has a counterpart on the post side, because a redirect can also become a shadow *after* it is created — one written while a post was still a draft, or left behind by another post's rename onto that slug. Publishing a post at a URL, renaming a published post onto one, or simply saving a published post **deletes any redirect sitting at that URL**: whatever the middleware and the blog catch-all find there wins over the post, so the post has to take its URL back. Redirects pointing *to* that URL are untouched — those are the ones keeping old inbound links alive.
 
 Same `from` twice: the latest `POST` wins, keyed by a unique index on `from`.
 
