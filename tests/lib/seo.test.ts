@@ -66,6 +66,48 @@ describe('generateStructuredData — author/publisher are entity-graph reference
   });
 });
 
+describe('generateStructuredData — without BLOGPANEL_SITE_URL', () => {
+  beforeEach(() => {
+    delete process.env.BLOGPANEL_SITE_URL;
+    process.env.BLOGPANEL_SITE_NAME = SITE_NAME;
+    resetEnvCache();
+  });
+
+  it('embeds the Person instead of referencing an @id nothing can resolve', () => {
+    const ld = generateStructuredData(post());
+
+    // `#person-priya-sharma` with no origin is not a smaller version of the
+    // right answer: it resolves against whatever document reads it, and the
+    // Person node it points at is not on the page. The author's name would be
+    // dropped entirely — the one property consumers actually read.
+    expect(ld.author).toEqual({ '@type': 'Person', name: 'Priya Sharma' });
+  });
+
+  it('carries the author url in the embedded Person when the author has one', () => {
+    const ld = generateStructuredData(post({ author: { name: 'Priya Sharma', url: 'https://priya.example' } } as never));
+
+    expect(ld.author).toEqual({
+      '@type': 'Person',
+      name: 'Priya Sharma',
+      url: 'https://priya.example',
+    });
+  });
+
+  it('embeds the Organization instead of referencing a bare #organization fragment', () => {
+    const ld = generateStructuredData(post());
+
+    expect(ld.publisher).toEqual({ '@type': 'Organization', name: SITE_NAME });
+  });
+
+  it('goes back to @id references as soon as a site URL is configured', () => {
+    withEnv();
+    const ld = generateStructuredData(post());
+
+    expect(ld.author).toEqual({ '@id': `${SITE_URL}#person-priya-sharma` });
+    expect(ld.publisher).toEqual({ '@id': `${SITE_URL}#organization` });
+  });
+});
+
 describe('articleEntityNodes', () => {
   it('returns the Organization and Person nodes for the post, matching the graph references', () => {
     const p = post();

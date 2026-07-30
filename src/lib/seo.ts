@@ -106,13 +106,17 @@ export interface ArticleStructuredData {
    * lets a consumer merge them into one entity. Built by `personNode()`
    * (`./jsonld`), the same helper `articleEntityNodes()` below uses, so the
    * reference always resolves to a node this package actually emits.
+   *
+   * Falls back to the embedded `Person` when `BLOGPANEL_SITE_URL` is unset —
+   * see `generateStructuredData()` below.
    */
-  author: { '@id': string };
+  author: { '@id': string } | { '@type': 'Person'; name: string; url?: string };
   /**
    * A reference to the site's `Organization` node — see `author` above for
-   * why a reference rather than an embedded `{ '@type': 'Organization', name }`.
+   * why a reference rather than an embedded `{ '@type': 'Organization', name }`,
+   * and for when the embedded form comes back.
    */
-  publisher: { '@id': string };
+  publisher: { '@id': string } | { '@type': 'Organization'; name: string };
   mainEntityOfPage: {
     '@type': string;
     '@id': string;
@@ -150,8 +154,23 @@ export function generateStructuredData(post: BlogPost): ArticleStructuredData {
     ),
     datePublished: post.publishedAt?.toISOString(),
     dateModified: post.updatedAt.toISOString(),
-    author: { '@id': personNode(post.author, env.BLOGPANEL_SITE_URL)['@id'] },
-    publisher: { '@id': organizationNode(env.BLOGPANEL_SITE_NAME, env.BLOGPANEL_SITE_URL)['@id'] },
+    // `@id` references when the site URL is known, the embedded 1.2.0 objects
+    // when it is not — the same call `BlogPostPage` makes, and for the same
+    // reason `image` and `isPartOf` are dropped rather than emitted relative.
+    // `#person-priya-sharma`/`#organization` with no origin resolve against
+    // whatever document reads them, point at nodes that are not on the page,
+    // and — worse than dangling — throw away the author's name and the
+    // publisher's, which are the only properties a consumer reads off either.
+    author: env.BLOGPANEL_SITE_URL
+      ? { '@id': personNode(post.author, env.BLOGPANEL_SITE_URL)['@id'] }
+      : {
+          '@type': 'Person' as const,
+          name: post.author.name,
+          ...(post.author.url ? { url: post.author.url } : {}),
+        },
+    publisher: env.BLOGPANEL_SITE_URL
+      ? { '@id': organizationNode(env.BLOGPANEL_SITE_NAME, env.BLOGPANEL_SITE_URL)['@id'] }
+      : { '@type': 'Organization' as const, name: env.BLOGPANEL_SITE_NAME },
     mainEntityOfPage: {
       '@type': 'WebPage',
       '@id': postUrl,
