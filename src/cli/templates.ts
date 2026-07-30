@@ -955,6 +955,11 @@ export default function AdminAudit() {
 `,
     },
     {
+      path: `${apiDir}/users/route.ts`,
+      content: `export { GET, POST, PUT } from 'next-blogpanel/api/users';
+`,
+    },
+    {
       path: `${apiDir}/sitemap.xml/route.ts`,
       content: `export { GET } from 'next-blogpanel/api/sitemap';
 `,

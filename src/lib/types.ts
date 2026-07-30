@@ -682,7 +682,7 @@ export interface AuditEntry {
   principal: { kind: 'master' | 'token' | 'user'; id?: string; name?: string; role?: Role };
   action: AuditAction;
   resource: {
-    type: 'post' | 'category' | 'media' | 'settings' | 'token' | 'redirect';
+    type: 'post' | 'category' | 'media' | 'settings' | 'token' | 'redirect' | 'user';
     id?: string;
     /**
      * The resource's human name at the time of the action — a post title, a

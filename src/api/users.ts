@@ -1,0 +1,196 @@
+import { z } from 'zod';
+import { createUser, getUserById, listUsers, updateUser, setUserPassword, countActiveAdmins } from '../lib/users';
+import { revokeAllSessionsForUser } from '../lib/sessions';
+import { CreateUserSchema, UpdateUserSchema } from '../lib/types';
+import { MIN_PASSWORD_LENGTH } from '../lib/passwords';
+import { jsonSuccess, jsonError, requireAuth, requirePermission, requireSameOrigin, getSearchParams } from './middleware';
+import { recordAudit, toAuditPrincipal } from '../lib/audit';
+
+/**
+ * Team-account management (1.3.0) — who else can sign in, and as what role.
+ * `users:write` is admin-only (`src/lib/permissions.ts`), so every mutation
+ * below gates on it, the same shape `tokens.ts` gates every token mutation on
+ * `tokens:write`.
+ *
+ * There is deliberately no `DELETE`: a team account is referenced by
+ * `ownerId` on every post it ever created (`canEditPost`) and by
+ * `principal.id` on every audit entry it ever produced, so removing the row
+ * would orphan both. Taking the account away is `PUT { active: false }` —
+ * `requireAuth`'s session branch already refuses a deactivated account's
+ * existing session (`src/api/middleware.ts`), and the revocation below closes
+ * out any session issued before that instant too.
+ *
+ * `POST ?action=reset-password` is the admin-initiated counterpart to
+ * `auth.ts`'s self-service `change-password`: no current password to verify
+ * (an admin resetting someone else's account has nothing to check it
+ * against), and every session of the target is revoked — there is no
+ * "current session" to spare, unlike `change-password`, since the acting
+ * principal and the account being reset are never the same request.
+ */
+
+const ResetPasswordSchema = z.object({
+  password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`),
+});
+
+export async function GET(request: Request) {
+  try {
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
+    // Same reasoning as tokens.ts's GET: there is no users:read action in the
+    // permission table, and the list exposes every team member's email and
+    // role, so the write grant doubles as the read gate.
+    const denied = requirePermission(auth, 'users:write');
+    if (denied) return denied;
+
+    const users = await listUsers();
+    return jsonSuccess(users);
+  } catch (error) {
+    console.error('[blogpanel] GET /users error:', error);
+    return jsonError('INTERNAL_ERROR', 'Failed to list users', 500);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
+    const denied = requirePermission(auth, 'users:write');
+    if (denied) return denied;
+
+    const { action, id } = getSearchParams(request);
+
+    if (action === 'reset-password') {
+      if (!id) return jsonError('VALIDATION_ERROR', 'id is required');
+      const target = await getUserById(id);
+      if (!target) return jsonError('NOT_FOUND', 'User not found', 404);
+
+      const parsed = ResetPasswordSchema.safeParse(await request.json());
+      if (!parsed.success) {
+        const errors = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+        return jsonError('VALIDATION_ERROR', errors.join('; '));
+      }
+
+      await setUserPassword(id, parsed.data.password);
+      await revokeAllSessionsForUser(id);
+
+      await recordAudit({
+        principal: toAuditPrincipal(auth.principal),
+        action: 'users:write',
+        resource: { type: 'user', id, label: target.email },
+        summary: `Reset password for ${target.email}`,
+      });
+
+      return jsonSuccess({ reset: true });
+    }
+
+    if (action) {
+      return jsonError('NOT_FOUND', `Unknown users action "${action}"`, 404);
+    }
+
+    const parsed = CreateUserSchema.safeParse(await request.json());
+    if (!parsed.success) {
+      const errors = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+      return jsonError('VALIDATION_ERROR', errors.join('; '));
+    }
+
+    let created;
+    try {
+      created = await createUser(parsed.data);
+    } catch (error) {
+      // createUser (Task 2) normalizes the pre-check and the unique-index
+      // race into the exact same Error shape — this is the one place that
+      // shape is caught and mapped to 409, not a second detection path
+      // keyed off a MongoServerError code.
+      if (error instanceof Error && error.message.includes('already exists')) {
+        return jsonError('EMAIL_EXISTS', `An account with email "${parsed.data.email}" already exists`, 409);
+      }
+      throw error;
+    }
+
+    await recordAudit({
+      principal: toAuditPrincipal(auth.principal),
+      action: 'users:write',
+      resource: { type: 'user', id: String(created._id), label: created.email },
+      summary: `Created user ${created.email} (role: ${created.role})`,
+    });
+
+    return jsonSuccess(created, undefined, 201);
+  } catch (error) {
+    console.error('[blogpanel] POST /users error:', error);
+    return jsonError('INTERNAL_ERROR', 'Failed to process user request', 500);
+  }
+}
+
+export async function PUT(request: Request) {
+  try {
+    const auth = await requireAuth(request);
+    if (!auth.ok) return auth.response;
+    const originDenied = requireSameOrigin(request, auth.principal);
+    if (originDenied) return originDenied;
+    const denied = requirePermission(auth, 'users:write');
+    if (denied) return denied;
+
+    const { id } = getSearchParams(request);
+    if (!id) return jsonError('VALIDATION_ERROR', 'id is required');
+
+    const parsed = UpdateUserSchema.safeParse(await request.json());
+    if (!parsed.success) {
+      const errors = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+      return jsonError('VALIDATION_ERROR', errors.join('; '));
+    }
+
+    const existing = await getUserById(id);
+    if (!existing) return jsonError('NOT_FOUND', 'User not found', 404);
+
+    const willDeactivate = parsed.data.active === false;
+    // A demotion, not merely the field being present: re-sending
+    // role: 'admin' for someone who already is one changes nothing and is not
+    // a demotion, even for the last admin.
+    const willDemote = parsed.data.role !== undefined && parsed.data.role !== 'admin';
+
+    // The lockout only ever matters for someone who currently counts as an
+    // active admin — an inactive admin, or a non-admin, cannot be "the last
+    // one standing" regardless of what this request changes, so the guard is
+    // scoped to exactly that case before paying for countActiveAdmins().
+    if (existing.role === 'admin' && existing.active && (willDeactivate || willDemote)) {
+      const activeAdmins = await countActiveAdmins();
+      if (activeAdmins <= 1) {
+        return jsonError('LAST_ACTIVE_ADMIN', 'Cannot deactivate or demote the last active admin', 400);
+      }
+    }
+
+    const updated = await updateUser(id, parsed.data);
+    if (!updated) return jsonError('NOT_FOUND', 'User not found', 404);
+
+    const roleChanged = parsed.data.role !== undefined && parsed.data.role !== existing.role;
+    // Deactivating an account or changing its role revokes every session it
+    // holds, immediately — otherwise a demoted editor keeps acting as an
+    // admin, or a deactivated account keeps acting at all, until its session
+    // naturally expires (up to SESSION_TTL_DAYS). This is the release's
+    // headline promise, so it runs unconditionally on either change, not
+    // just deactivation.
+    if (willDeactivate || roleChanged) {
+      await revokeAllSessionsForUser(id);
+    }
+
+    const summary = willDeactivate
+      ? `Deactivated user ${existing.email}`
+      : roleChanged
+        ? `Changed role of ${existing.email} from ${existing.role} to ${parsed.data.role}`
+        : `Updated user ${existing.email}`;
+
+    await recordAudit({
+      principal: toAuditPrincipal(auth.principal),
+      action: 'users:write',
+      resource: { type: 'user', id, label: existing.email },
+      summary,
+    });
+
+    return jsonSuccess(updated);
+  } catch (error) {
+    console.error('[blogpanel] PUT /users error:', error);
+    return jsonError('INTERNAL_ERROR', 'Failed to update user', 500);
+  }
+}

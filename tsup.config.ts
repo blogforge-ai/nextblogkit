@@ -30,6 +30,7 @@ export default defineConfig([
       'api/auth': 'src/api/auth.ts',
       'api/audit': 'src/api/audit.ts',
       'api/redirects': 'src/api/redirects.ts',
+      'api/users': 'src/api/users.ts',
       'api/sitemap': 'src/api/sitemap.ts',
       'api/rss': 'src/api/rss.ts',
       'api/robots-txt': 'src/api/robots-txt.ts',
