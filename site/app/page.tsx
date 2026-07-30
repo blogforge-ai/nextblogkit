@@ -1,3 +1,107 @@
+import { CopyButton } from './copy-button';
+
 export default function Home() {
-  return <div className="container"><h1>Next BlogPanel</h1></div>;
+  return (
+    <main className="container">
+      {/* Hero Section */}
+      <section className="hero">
+        <h1>A complete, drop-in blog engine for Next.js.</h1>
+        <p>
+          Admin panel, block editor, SEO and AEO built in — backed by your own MongoDB. No hosted
+          service, no accounts, no lock-in.
+        </p>
+
+        <div className="install-row">
+          <code className="code-block">npm install next-blogpanel</code>
+          <CopyButton text="npm install next-blogpanel" />
+        </div>
+
+        <div style={{ display: 'flex', gap: '1rem', marginTop: '2rem' }}>
+          <a href="#quick-start" className="btn btn-primary">
+            Get started
+          </a>
+          <a href="/docs" className="btn">
+            Read the docs
+          </a>
+        </div>
+      </section>
+
+      {/* Features Section */}
+      <section className="features">
+        <article className="card">
+          <h3>Block editor & admin panel</h3>
+          <p>
+            TipTap editor with slash commands, image uploads and How-To/FAQ blocks, plus a full
+            admin: posts, media, categories, redirects, tokens, audit log.
+          </p>
+        </article>
+
+        <article className="card">
+          <h3>SEO that scores itself</h3>
+          <p>
+            Meta tags, Open Graph, Twitter cards, a linked JSON-LD entity graph, sitemap, RSS —
+            and a 24-check scorer that grades every post before you publish.
+          </p>
+        </article>
+
+        <article className="card">
+          <h3>Built for AI answers</h3>
+          <p>
+            llms.txt and llms-full.txt list every published post instantly, IndexNow pings search
+            engines on publish, and AI crawlers are welcome by default (block any bot from
+            Settings).
+          </p>
+        </article>
+
+        <article className="card">
+          <h3>URLs that never break</h3>
+          <p>
+            Renaming a published post creates a 301 automatically, with no-chain, no-loop,
+            no-shadowing rules enforced server-side — plus a manual redirect manager.
+          </p>
+        </article>
+
+        <article className="card">
+          <h3>Roles & audit</h3>
+          <p>
+            Tokens are admin, editor or author; authors touch only their own posts. Every change
+            is recorded with who and when, with configurable retention.
+          </p>
+        </article>
+
+        <article className="card">
+          <h3>Your data, your storage</h3>
+          <p>
+            MongoDB for content, GridFS for images with zero setup, Cloudflare R2 when you want a
+            CDN, and a public StorageProvider API for anything else.
+          </p>
+        </article>
+      </section>
+
+      {/* Quick Start Section */}
+      <section id="quick-start" className="quick-start">
+        <h2>Quick start</h2>
+        <ol>
+          <li>
+            <div className="code-block">npm install next-blogpanel</div>
+          </li>
+          <li>
+            <div className="code-block">npx next-blogpanel init</div>
+          </li>
+          <li>
+            <div className="code-block">
+              {`BLOGPANEL_MONGODB_URI=mongodb+srv://...
+BLOGPANEL_API_KEY=a-secret-of-at-least-32-characters
+BLOGPANEL_SITE_URL=https://yourdomain.com
+BLOGPANEL_SITE_NAME="Your Site"`}
+            </div>
+          </li>
+          <li>
+            <div className="code-block">npm run dev</div>
+            <p>Your blog is at /blog and the admin panel is at /admin/blog.</p>
+          </li>
+        </ol>
+      </section>
+    </main>
+  );
 }
