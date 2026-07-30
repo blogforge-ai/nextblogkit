@@ -29,9 +29,21 @@ Rejected alternatives, for the record: pure time-based ISR (a publish invisible 
 
 ---
 
-## 1. Template changes (`src/cli/templates.ts`)
+## 1. Template changes (`src/cli/templates.ts`) — the static restructure
 
-The scaffolded blog listing page, `[slug]` post page, and category page each gain:
+**Discovery that reshaped this section (decided with the user at plan time):** the scaffolded listing and category templates read `searchParams` (`?page=`, `?category=`, `?q=`), and any Next.js page that reads query strings is forced dynamic — a `revalidate` export on them would be silently ignored. Pagination therefore moves to path routes, and the query-string reads are removed entirely. Server-side `?q=`/`?category=` handling on the listing turns out to be vestigial: `BlogSearch` is already a client-side island querying the public API (nothing ever generates `?q=` links), and category filtering already has dedicated `/category/[slug]` pages.
+
+The static shape:
+
+| Route | Template | Rendering |
+|---|---|---|
+| `{basePath}` | listing page 1, no `searchParams` | ISR, `revalidate = 300` |
+| `{basePath}/page/[n]` | **new** — paginated listing, n ≥ 2 | ISR; `generateStaticParams` from the published-post count, `dynamicParams = true` |
+| `{basePath}/[slug]` | post page (already `searchParams`-free) | ISR; `generateStaticParams` over published slugs, `dynamicParams = true` |
+| `{basePath}/category/[slug]` | category page 1, `searchParams` read removed | ISR; params over `listCategories()` |
+| `{basePath}/category/[slug]/page/[n]` | **new** — category pagination | ISR; `dynamicParams = true` |
+
+Every one of these carries:
 
 ```ts
 // Regenerate at most every 5 minutes; the admin API revalidates affected
@@ -40,18 +52,7 @@ The scaffolded blog listing page, `[slug]` post page, and category page each gai
 export const revalidate = 300;
 ```
 
-The `[slug]` template additionally ensures:
-
-```ts
-export const dynamicParams = true;
-
-export async function generateStaticParams() {
-  const { posts } = await listPosts({ status: 'published', page: 1, limit: 10000 });
-  return posts.map((post) => ({ slug: post.slug }));
-}
-```
-
-(If a `generateStaticParams` already exists in the template, it is reconciled to this shape rather than duplicated.) The category page gets the analogous params function over `listCategories()`. The existing `resolveRedirect` fallback in the `[slug]` template is unaffected — a redirected slug is a cache miss that resolves the redirect at request time, exactly as today.
+The `Pagination` component gains an optional, backward-compatible `pageHref?: (page: number) => string` prop; when absent it builds today's query-string URLs (existing installs unchanged), and the new templates pass path-building functions (`p === 1 ? basePath : `${basePath}/page/${p}``). Old `?page=` URLs were never in the sitemap; the static pages simply ignore unknown query strings. The existing `resolveRedirect` fallback in the `[slug]` template is unaffected — a redirected slug is a cache miss that resolves the redirect at request time, exactly as today.
 
 ## 2. The revalidation helper (`src/lib/revalidate.ts`)
 
@@ -70,11 +71,13 @@ Event → path mapping, all built from `getConfig().basePath`:
 
 | Event | Revalidated |
 |---|---|
-| `post-created` | listing; `/{slug}`; each category page |
-| `post-updated` | listing; `/{oldSlug}` **and** `/{newSlug}`; each category page |
-| `post-deleted` | listing; `/{slug}`; each category page |
-| `category-changed` | listing; that category page |
-| `settings-changed` | listing; `revalidatePath('${basePath}/[slug]', 'page')` — every post page at once. Deliberately future-proof: this is exactly what a variant switch needs in the next spec. |
+| `post-created` | listing; `/{slug}`; pagination pattern; each affected category page + the category-pagination pattern |
+| `post-updated` | listing; `/{oldSlug}` **and** `/{newSlug}`; pagination pattern; each affected category page + the category-pagination pattern |
+| `post-deleted` | listing; `/{slug}`; pagination pattern; each affected category page + the category-pagination pattern |
+| `category-changed` | listing; that category page; both pagination patterns |
+| `settings-changed` | listing; the `[slug]`, `page/[n]`, `category/[slug]` and category-pagination patterns — everything at once. Deliberately future-proof: this is exactly what a variant switch needs in the next spec. |
+
+"Pattern" means `revalidatePath(route, 'page')` against the dynamic route (e.g. `` `${basePath}/page/[n]` ``), which invalidates every instance of it — coarse for the category-pagination case (all categories' pagination regenerates, not just the affected one), and accepted: pagination pages are cheap to regenerate and per-category precision isn't expressible with pattern invalidation.
 
 Two hard rules:
 
