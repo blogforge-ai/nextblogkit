@@ -1,0 +1,5 @@
+.superpowers
+--force
+node_modules
+dist
+.env
