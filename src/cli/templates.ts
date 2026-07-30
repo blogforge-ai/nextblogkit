@@ -207,7 +207,7 @@ export default function BlogLayout({ children }: { children: React.ReactNode }) 
     {
       path: `${blogDir}/page.tsx`,
       content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'next-blogpanel/components';
-import { listPosts, listCategories } from 'next-blogpanel/lib';
+import { listPosts, listCategories, getEnvConfig, webSiteNode, organizationNode } from 'next-blogpanel/lib';
 
 interface Props {
   searchParams: Promise<{ page?: string; category?: string; q?: string }>;
@@ -232,8 +232,32 @@ export default async function Blog({ searchParams }: Props) {
 
   const totalPages = Math.ceil(total / 10);
 
+  // The site as a schema.org entity, plus the Organization it names as
+  // publisher. The WebSite node carries the sitelinks SearchAction pointing at
+  // this page's search box, which is what tells a search engine a query box
+  // exists here. Emitted only with BLOGPANEL_SITE_URL set: every @id in the
+  // graph is built on it, and a bare '#website' fragment resolves against
+  // whatever document reads it rather than identifying this site.
+  const { BLOGPANEL_SITE_URL: siteUrl, BLOGPANEL_SITE_NAME: siteName } = getEnvConfig();
+  const siteGraph = siteUrl
+    ? {
+        '@context': 'https://schema.org',
+        '@graph': [
+          webSiteNode(siteName, siteUrl, '${blogUrl}'),
+          organizationNode(siteName, siteUrl),
+        ],
+      }
+    : null;
+
   return (
     <div className="nbp-blog-list">
+      {siteGraph && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(siteGraph) }}
+        />
+      )}
+
       <div className="nbp-blog-header">
         <BlogSearch apiPath="${apiUrl}" />
       </div>
@@ -285,8 +309,8 @@ export default async function Blog({ searchParams }: Props) {
     {
       path: `${blogDir}/[slug]/page.tsx`,
       content: `import { AuthorCard, BreadcrumbNav, ShareButtons, ReadingProgressBar, BlogCard } from 'next-blogpanel/components';
-import { getPostBySlug, listPosts, listCategories, categoryLabel, generateMetaTags, resolveRedirect } from 'next-blogpanel/lib';
-import { redirect } from 'next/navigation';
+import { getPostBySlug, listPosts, listCategories, categoryLabel, generateMetaTags, resolveRedirect, getEnvConfig, generateStructuredData, articleEntityNodes } from 'next-blogpanel/lib';
+import { redirect, permanentRedirect } from 'next/navigation';
 import type { Metadata } from 'next';
 
 interface Props {
@@ -313,7 +337,14 @@ export default async function BlogPost({ params }: Props) {
 
   if (!post) {
     const hit = await resolveRedirect(\`${blogUrl}/\${slug}\`);
-    if (hit) redirect(hit.to);
+    // Serve the status code that was stored. Next's redirect() is a 307, so
+    // using it for everything would turn every 301 in the table — including
+    // every slug-change redirect — into a temporary move, and search engines
+    // would keep the old URL indexed and never transfer its ranking.
+    if (hit) {
+      if (hit.statusCode === 302) redirect(hit.to);
+      else permanentRedirect(hit.to);
+    }
     return <div className="nbp-not-found">Post not found</div>;
   }
 
@@ -342,8 +373,33 @@ export default async function BlogPost({ params }: Props) {
       })
     : '';
 
+  // The BlogPosting for this post, plus the Person and Organization nodes its
+  // author/publisher properties reference — articleEntityNodes() builds exactly
+  // those two, from the same helpers, so the references cannot dangle.
+  // generateStructuredData() reads BLOGPANEL_SITE_URL/SITE_NAME itself; they
+  // are read again here because the entity nodes are built from them directly.
+  // Emitted only with BLOGPANEL_SITE_URL set, for the same reason as the
+  // listing page's graph: the @ids are built on it.
+  const { BLOGPANEL_SITE_URL: siteUrl, BLOGPANEL_SITE_NAME: siteName } = getEnvConfig();
+  const articleGraph = siteUrl
+    ? {
+        '@context': 'https://schema.org',
+        '@graph': [
+          generateStructuredData(post),
+          ...articleEntityNodes(post, siteName, siteUrl),
+        ],
+      }
+    : null;
+
   return (
     <article className="nbp-post">
+      {articleGraph && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(articleGraph) }}
+        />
+      )}
+
       <ReadingProgressBar />
 
       <BreadcrumbNav

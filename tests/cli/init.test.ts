@@ -153,6 +153,56 @@ describe('init — scaffolds middleware.ts at the project root', () => {
     expect(fs.existsSync(slugPagePath)).toBe(true);
     const content = fs.readFileSync(slugPagePath, 'utf-8');
     expect(content).toContain('resolveRedirect');
-    expect(content).toContain("import { redirect } from 'next/navigation';");
+    expect(content).toContain("import { redirect, permanentRedirect } from 'next/navigation';");
+  });
+
+  it('honours the stored status code instead of 307ing every redirect', async () => {
+    // `redirect()` is a 307 in Next.js. A slug-change redirect is stored as a
+    // 301 and read by search engines as a permanent move; serving it as a
+    // temporary one throws away the whole point of recording it.
+    dir = makeProject([]);
+
+    await runInit(dir);
+
+    const content = fs.readFileSync(path.join(dir, 'app', 'blog', '[slug]', 'page.tsx'), 'utf-8');
+    expect(content).toContain('permanentRedirect(hit.to)');
+    expect(content).toContain('hit.statusCode === 302');
+  });
+});
+
+describe('init — scaffolded pages emit the JSON-LD entity graph', () => {
+  let dir: string;
+
+  afterEach(() => {
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const read = (...parts: string[]) => fs.readFileSync(path.join(dir, 'app', ...parts), 'utf-8');
+
+  it('gives the listing page a WebSite + Organization graph', async () => {
+    dir = makeProject([]);
+
+    await runInit(dir);
+
+    const content = read('blog', 'page.tsx');
+    expect(content).toContain('application/ld+json');
+    expect(content).toContain('webSiteNode(');
+    expect(content).toContain('organizationNode(');
+    // Guarded: an @id with no origin resolves against whoever reads it, so the
+    // whole script is dropped when BLOGPANEL_SITE_URL is unset.
+    expect(content).toContain('getEnvConfig');
+    expect(content).toContain('siteUrl');
+  });
+
+  it('gives the post page the BlogPosting plus the Person and Organization nodes it references', async () => {
+    dir = makeProject([]);
+
+    await runInit(dir);
+
+    const content = read('blog', '[slug]', 'page.tsx');
+    expect(content).toContain('application/ld+json');
+    expect(content).toContain('generateStructuredData(post)');
+    expect(content).toContain('articleEntityNodes(post,');
+    expect(content).toContain('getEnvConfig');
   });
 });

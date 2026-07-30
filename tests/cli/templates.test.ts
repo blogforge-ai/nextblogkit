@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import ts from 'typescript';
 import { getTemplates, setupSpecifier } from '../../src/cli/templates';
 
 const CUSTOM = { blogPath: '/blogs', adminPath: '/team-admin', apiPath: '/api/blogs' };
@@ -127,4 +128,22 @@ describe('getTemplates', () => {
     const pageCount = paths.filter((p) => p === '/page.tsx').length;
     expect(pageCount).toBeGreaterThan(1);
   });
+
+  // Every template is a string, so nothing typechecks or even parses it on the
+  // way out — a stray brace in the JSX below ships as a scaffolded file that
+  // will not compile in the user's project. Parsing is cheap and catches it here.
+  it.each(getTemplates(DEFAULT).map((t) => [t.path, t.content] as const))(
+    'scaffolds %s as parseable TypeScript',
+    (filePath, content) => {
+      const result = ts.transpileModule(content, {
+        compilerOptions: { jsx: ts.JsxEmit.Preserve, target: ts.ScriptTarget.ESNext },
+        fileName: filePath.endsWith('.tsx') ? filePath : `${filePath}x`,
+        reportDiagnostics: true,
+      });
+      const messages = (result.diagnostics ?? []).map((d) =>
+        ts.flattenDiagnosticMessageText(d.messageText, ' ')
+      );
+      expect(messages).toEqual([]);
+    }
+  );
 });
