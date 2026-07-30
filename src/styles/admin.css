@@ -78,6 +78,16 @@
   text-align: center;
 }
 
+.nbp-login-warning {
+  color: var(--nbp-warning);
+  background: rgba(245, 158, 11, 0.1);
+  border-radius: var(--nbp-radius);
+  font-size: 0.8125rem;
+  padding: 0.625rem 0.75rem;
+  margin: 0 0 1rem;
+  text-align: center;
+}
+
 .nbp-login-label {
   display: block;
   font-size: 0.8125rem;

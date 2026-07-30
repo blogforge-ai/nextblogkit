@@ -83,6 +83,45 @@ describe('AdminLayout sign-out', () => {
 
     await waitFor(() => expect(calls.some((c) => c.url.endsWith('/auth/logout') && c.method === 'POST')).toBe(true));
     await waitFor(() => expect(screen.getByLabelText(/email/i)).toBeTruthy());
+    expect(screen.queryByText(/sign-out may not have completed/i)).toBeNull();
+  });
+
+  it('a non-2xx /auth/logout response still clears local state but surfaces a non-blocking warning', async () => {
+    mockFetch((url) => {
+      if (url.endsWith('/auth/me')) {
+        return new Response(JSON.stringify({ success: true, data: { email: 'p@x.com', name: 'Priya', role: 'admin' } }), { status: 200 });
+      }
+      if (url.endsWith('/auth/logout')) return new Response(null, { status: 403 });
+      return new Response(null, { status: 401 });
+    });
+
+    render(<AdminLayout apiPath="/api/blog">panel-body</AdminLayout>);
+    await waitFor(() => expect(screen.getByText('panel-body')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: /sign out/i }));
+
+    // Local state clears regardless — the user is never stranded "signed in"
+    // in this tab just because the server-side logout didn't demonstrably work.
+    await waitFor(() => expect(screen.getByLabelText(/email/i)).toBeTruthy());
+    expect(screen.getByText(/sign-out may not have completed on the server/i)).toBeTruthy();
+  });
+
+  it('a rejected /auth/logout fetch still clears local state but surfaces a non-blocking warning', async () => {
+    mockFetch((url) => {
+      if (url.endsWith('/auth/me')) {
+        return new Response(JSON.stringify({ success: true, data: { email: 'p@x.com', name: 'Priya', role: 'admin' } }), { status: 200 });
+      }
+      if (url.endsWith('/auth/logout')) throw new Error('network is down');
+      return new Response(null, { status: 401 });
+    });
+
+    render(<AdminLayout apiPath="/api/blog">panel-body</AdminLayout>);
+    await waitFor(() => expect(screen.getByText('panel-body')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: /sign out/i }));
+
+    await waitFor(() => expect(screen.getByLabelText(/email/i)).toBeTruthy());
+    expect(screen.getByText(/sign-out may not have completed on the server/i)).toBeTruthy();
   });
 
   it('key-authenticated sign-out clears sessionStorage and never calls /auth/logout', async () => {
@@ -103,5 +142,26 @@ describe('AdminLayout sign-out', () => {
 
     await waitFor(() => expect(sessionStorage.getItem('blogpanel_api_key')).toBeNull());
     expect(calls.some((c) => c.url.endsWith('/auth/logout'))).toBe(false);
+  });
+});
+
+/**
+ * Additive: the brief asked for accessible labels on both login paths, but
+ * only pinned that with a test for the email/password fields
+ * (`getByLabelText`) — the API-key input was only ever queried by
+ * placeholder. This pins the same accessibility bar on the key input too,
+ * without touching its placeholder, type, or request behaviour.
+ */
+describe('AdminLayout API-key input accessibility', () => {
+  it('labels the API-key input accessibly, leaving its placeholder and type unchanged', async () => {
+    mockFetch(() => new Response(null, { status: 401 }));
+    render(<AdminLayout apiPath="/api/blog">child</AdminLayout>);
+    await waitFor(() => expect(screen.getByLabelText(/email/i)).toBeTruthy());
+    fireEvent.click(screen.getByText(/api key/i));
+
+    const input = screen.getByLabelText('API key') as HTMLInputElement;
+    expect(input).toBe(screen.getByPlaceholderText(/api key/i));
+    expect(input.placeholder).toBe('Enter API key');
+    expect(input.type).toBe('password');
   });
 });

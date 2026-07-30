@@ -194,12 +194,14 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
 
   const [loginError, setLoginError] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
+  const [signOutWarning, setSignOutWarning] = useState('');
 
   const handleCredentialsLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password) return;
 
     setLoginError('');
+    setSignOutWarning('');
     setLoginLoading(true);
 
     try {
@@ -255,6 +257,7 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
     if (!inputKey.trim()) return;
 
     setLoginError('');
+    setSignOutWarning('');
     setLoginLoading(true);
 
     try {
@@ -285,15 +288,30 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
     // (calling /auth/logout for a key-authenticated caller would revoke a
     // session that was never created, and leave the key sitting in
     // sessionStorage as if nothing happened).
+    setSignOutWarning('');
     if (authMode === 'session') {
+      // The `nbk_session` cookie is HttpOnly, so it can ONLY be cleared by
+      // the server's Set-Cookie actually arriving — nothing this component
+      // does client-side can remove it. A network throw or a non-2xx
+      // response both mean that never happened, so the cookie (and the
+      // server-side session behind it) may still be alive: the very next
+      // mount's `GET /auth/me` would silently re-authenticate as this user.
+      // Local state is still cleared unconditionally below — a user should
+      // never be stranded "signed in" in this tab just because the network
+      // is down — but an unconfirmed server-side logout gets a visible,
+      // non-blocking warning instead of being silently treated as success.
+      let serverConfirmed = false;
       try {
-        await fetch(`${apiPath || getApiBase()}/auth/logout`, {
+        const res = await fetch(`${apiPath || getApiBase()}/auth/logout`, {
           method: 'POST',
           credentials: 'same-origin',
         });
+        serverConfirmed = res.ok;
       } catch {
-        // Best-effort: even if the request fails, the client below still
-        // forgets it was signed in.
+        serverConfirmed = false;
+      }
+      if (!serverConfirmed) {
+        setSignOutWarning('Sign-out may not have completed on the server — close your browser if this is a shared computer.');
       }
     } else {
       sessionStorage.removeItem('blogpanel_api_key');
@@ -318,6 +336,7 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
       <div className="nbp-admin-login">
         <div className="nbp-login-card">
           <h1 className="nbp-login-title">Blog Admin</h1>
+          {signOutWarning && <p className="nbp-login-warning">{signOutWarning}</p>}
           {showApiKeyForm ? (
             <>
               <p className="nbp-login-subtitle">Enter your API key to continue</p>
@@ -327,6 +346,7 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
                   value={inputKey}
                   onChange={(e) => setInputKey(e.target.value)}
                   placeholder="Enter API key"
+                  aria-label="API key"
                   className="nbp-login-input"
                   autoFocus
                   disabled={loginLoading}
