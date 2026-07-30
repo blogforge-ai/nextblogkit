@@ -49,6 +49,57 @@
   grid-column: 1 / -1;
 }
 
+/* ---- Variant: minimal — no images, generous text list ---- */
+.nbp-posts-minimal { display: flex; flex-direction: column; gap: 2.5rem; }
+.nbp-posts-minimal .nbp-card { border: none; background: transparent; box-shadow: none; }
+.nbp-posts-minimal .nbp-card-excerpt { display: none; }
+.nbp-posts-minimal .nbp-card-title { font-size: 1.35rem; }
+
+/* ---- Variant: masonry — CSS columns; cards must not break across columns ---- */
+.nbp-posts-masonry { columns: 3; column-gap: 1.5rem; }
+.nbp-posts-masonry .nbp-card { break-inside: avoid; margin-bottom: 1.5rem; display: inline-block; width: 100%; }
+
+/* ---- Variant: split — horizontal rows that alternate image side, pure CSS ----
+ * `.nbp-card-link` in horizontal mode is a CSS Grid container
+ * (`display: grid; grid-template-columns: 280px 1fr`, see above), not a flex
+ * row, so the zig-zag swaps the column-width order and uses `order` (which
+ * applies to grid items the same way it applies to flex items) rather than
+ * `flex-direction`. */
+.nbp-posts-split { display: flex; flex-direction: column; gap: 1.5rem; }
+.nbp-posts-split .nbp-card-horizontal:nth-child(even) .nbp-card-link { grid-template-columns: 1fr 280px; }
+.nbp-posts-split .nbp-card-horizontal:nth-child(even) .nbp-card-image { order: 1; }
+.nbp-posts-split .nbp-card-horizontal:nth-child(even) .nbp-card-content { order: 0; }
+
+/* ---- Variant: newspaper — dense text columns under a full-width lead ---- */
+.nbp-posts-newspaper { columns: 3; column-gap: 2rem; column-rule: 1px solid var(--nbp-border); }
+.nbp-posts-newspaper .nbp-card { break-inside: avoid; margin-bottom: 1.25rem; border: none; background: transparent; box-shadow: none; }
+.nbp-posts-newspaper .nbp-card:first-child { column-span: all; border-bottom: 1px solid var(--nbp-border); padding-bottom: 1.25rem; }
+.nbp-posts-newspaper .nbp-card-title { font-size: 1.05rem; }
+.nbp-posts-newspaper .nbp-card:first-child .nbp-card-title { font-size: 1.6rem; }
+
+/* ---- Variant: mosaic — mixed-size tiles, image-led ---- */
+.nbp-posts-mosaic { display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 11rem; gap: 1rem; }
+.nbp-posts-mosaic .nbp-card { position: relative; overflow: hidden; }
+.nbp-posts-mosaic .nbp-card:nth-child(6n + 1) { grid-column: span 2; grid-row: span 2; }
+.nbp-posts-mosaic .nbp-card:nth-child(6n + 4) { grid-column: span 2; }
+.nbp-posts-mosaic .nbp-card-image { position: absolute; inset: 0; }
+.nbp-posts-mosaic .nbp-card-image img { width: 100%; height: 100%; object-fit: cover; }
+/* Solid `--nbp-bg`, not `color-mix(in srgb, var(--nbp-bg) 85%, transparent)`:
+ * this codebase has no existing `color-mix` usage, and `--nbp-bg` is a plain
+ * hex value, not channel components, so it cannot be fed into `rgba()`
+ * without hardcoding RGB numbers. A solid token-only background keeps the
+ * "no hardcoded colors" rule intact. */
+.nbp-posts-mosaic .nbp-card-content { position: absolute; inset: auto 0 0 0; padding: 0.75rem 1rem; background: var(--nbp-bg); }
+.nbp-posts-mosaic .nbp-card-excerpt, .nbp-posts-mosaic .nbp-card-meta { display: none; }
+
+/* ---- Variant: timeline — dated entries on a vertical rail ---- */
+.nbp-posts-timeline { position: relative; display: flex; flex-direction: column; gap: 2rem; padding-left: 2rem; }
+.nbp-posts-timeline::before { content: ''; position: absolute; left: 0.5rem; top: 0; bottom: 0; width: 2px; background: var(--nbp-border); }
+.nbp-posts-timeline .nbp-card { position: relative; border: none; background: transparent; box-shadow: none; }
+.nbp-posts-timeline .nbp-card::before { content: ''; position: absolute; left: -1.85rem; top: 0.45rem; width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--nbp-primary); }
+.nbp-posts-timeline .nbp-card-meta { font-weight: 600; }
+.nbp-posts-timeline .nbp-card-excerpt { display: none; }
+
 /* Blog Card */
 .nbp-card {
   background: white;
@@ -843,6 +894,33 @@
 
   .nbp-posts-grid {
     grid-template-columns: 1fr;
+  }
+
+  .nbp-posts-masonry,
+  .nbp-posts-newspaper {
+    columns: 1;
+  }
+
+  .nbp-posts-mosaic {
+    grid-template-columns: 1fr;
+    grid-auto-rows: 13rem;
+  }
+
+  .nbp-posts-mosaic .nbp-card {
+    grid-column: auto !important;
+    grid-row: auto !important;
+  }
+
+  /* Same grid-not-flex adaptation as the non-mobile split rule above: reset
+   * the column widths and `order` back to the default single-column stack so
+   * split matches every other horizontal card at this breakpoint. */
+  .nbp-posts-split .nbp-card-horizontal:nth-child(even) .nbp-card-link {
+    grid-template-columns: 1fr;
+  }
+
+  .nbp-posts-split .nbp-card-horizontal:nth-child(even) .nbp-card-image,
+  .nbp-posts-split .nbp-card-horizontal:nth-child(even) .nbp-card-content {
+    order: 0;
   }
 
   .nbp-related-grid {

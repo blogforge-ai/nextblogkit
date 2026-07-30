@@ -4,6 +4,7 @@ import { BlogSearch } from './BlogSearch';
 import { Pagination } from './Pagination';
 import { CategoryList } from './CategoryList';
 import { organizationNode, webSiteNode } from '../lib/jsonld';
+import { coerceListingVariant, type ListingVariant } from '../lib/types';
 
 export interface BlogListSlots {
   header?: React.ReactNode;
@@ -30,7 +31,10 @@ interface BlogListPageProps {
   /** Leave zero-post categories out of the sidebar. See `CategoryList.hideEmpty`. */
   hideEmptyCategories?: boolean;
   showSearch?: boolean;
+  /** @deprecated alias for `variant` — kept for pre-1.4.0 call sites; `variant` wins when both are set. */
   layout?: 'grid' | 'list' | 'magazine';
+  /** Which of the nine admin-selectable listing layouts to render. Wins over `layout` when both are set. */
+  variant?: ListingVariant;
   basePath?: string;
   apiPath?: string;
   /**
@@ -69,6 +73,7 @@ export function BlogListPage({
   hideEmptyCategories = false,
   showSearch = true,
   layout = 'grid',
+  variant,
   basePath = '/blog',
   apiPath = '/api/blog',
   siteUrl = '',
@@ -86,6 +91,11 @@ export function BlogListPage({
   const entityNodes = siteUrl
     ? [webSiteNode(siteName || '', siteUrl, basePath), organizationNode(siteName || '', siteUrl)]
     : [];
+
+  // `variant` wins over the deprecated `layout` alias when both are set.
+  // `layout`'s destructured default of `'grid'` is what makes the no-props
+  // case coerce silently to `'grid'` below.
+  const resolved: ListingVariant = variant ? coerceListingVariant(variant) : coerceListingVariant(layout);
 
   return (
     <>
@@ -112,15 +122,20 @@ export function BlogListPage({
                 <p>No posts found.</p>
               </div>
             ) : (
-              <div className={`nbp-posts-${layout}`}>
-                {posts.map((post) =>
+              <div className={`nbp-posts-${resolved}`}>
+                {posts.map((post, index) =>
                   slots?.renderCard ? (
                     slots.renderCard(post)
                   ) : (
                     <BlogCard
                       key={String(post._id || post.slug)}
                       post={post}
-                      layout={layout === 'list' ? 'horizontal' : 'vertical'}
+                      layout={resolved === 'list' || resolved === 'split' ? 'horizontal' : 'vertical'}
+                      hideImage={
+                        resolved === 'minimal' ||
+                        resolved === 'timeline' ||
+                        (resolved === 'newspaper' && index > 0)
+                      }
                       basePath={basePath}
                       categories={categories}
                     />

@@ -12,6 +12,8 @@ interface BlogCardProps {
     author: { name: string; avatar?: string };
   };
   layout?: 'vertical' | 'horizontal';
+  /** Suppress the cover image entirely — used by the image-free listing variants (`minimal`, `timeline`) and by `newspaper` for every card after the lead. */
+  hideImage?: boolean;
   basePath?: string;
   /**
    * The blog's categories, for turning the slugs in `post.categories` into
@@ -31,6 +33,7 @@ interface BlogCardProps {
 export function BlogCard({
   post,
   layout = 'vertical',
+  hideImage = false,
   basePath = '/blog',
   categories,
   className = '',
@@ -46,7 +49,7 @@ export function BlogCard({
   return (
     <article className={`nbp-card nbp-card-${layout} ${className}`}>
       <a href={`${basePath}/${post.slug}`} className="nbp-card-link">
-        {post.coverImage?.url && (
+        {post.coverImage?.url && !hideImage && (
           <div className="nbp-card-image">
             <img
               src={post.coverImage.url}
