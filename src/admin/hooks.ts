@@ -54,6 +54,12 @@ async function apiRequest(path: string, options: RequestInit = {}) {
   const res = await fetch(url, {
     ...options,
     headers,
+    // 'same-origin' is fetch's default already, so this changes no request
+    // this codebase makes — it's here so the session cookie (Task 4's
+    // `nbk_session`) riding along on every admin request is a visible
+    // decision rather than an implicit default a future refactor could
+    // silently flip to 'omit'.
+    credentials: 'same-origin',
   });
 
   const data = await res.json();

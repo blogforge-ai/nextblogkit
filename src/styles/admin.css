@@ -78,6 +78,31 @@
   text-align: center;
 }
 
+.nbp-login-label {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--nbp-text-muted);
+  margin: 0 0 0.375rem;
+}
+
+.nbp-login-toggle {
+  display: block;
+  width: 100%;
+  background: none;
+  border: none;
+  padding: 0.5rem 0 0;
+  margin-top: 0.5rem;
+  color: var(--nbp-primary);
+  font-size: 0.8125rem;
+  text-align: center;
+  cursor: pointer;
+}
+
+.nbp-login-toggle:hover {
+  text-decoration: underline;
+}
+
 /* Admin Layout */
 .nbp-admin {
   display: flex;
@@ -168,6 +193,16 @@
 .nbp-sidebar-footer {
   padding: 0.5rem;
   border-top: 1px solid var(--nbp-border);
+}
+
+.nbp-sidebar-user {
+  padding: 0.25rem 0.75rem;
+  margin: 0 0 0.25rem;
+  font-size: 0.75rem;
+  color: var(--nbp-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Main Content */

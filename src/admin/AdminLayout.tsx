@@ -56,9 +56,51 @@ export function buildNavItems(adminPath: string) {
   ];
 }
 
+/**
+ * The minimal shape this component reads off `GET /auth/me` — deliberately
+ * not the full `PublicUser` from `src/lib/types.ts` (which also carries
+ * `avatar`/`bio`/`url`/`active`/timestamps and an `ObjectId`-typed `_id`).
+ * Pulling that type across the client boundary would be the first thing to
+ * go stale the moment the server shape changes in a way this component
+ * doesn't care about; every other admin surface (e.g. `RedirectManager`'s
+ * local `RedirectItem`) already defines its own response-shaped type instead
+ * of importing the DB-side one, and this follows that convention.
+ */
+interface SessionUser {
+  email: string;
+  name: string;
+  role: string;
+}
+
+/**
+ * Which of the two independent ways a browser can be authenticated is
+ * currently active, or `null` before that's been determined.
+ *
+ * This is deliberately plain component state, not a context or a new module
+ * export: `isAuthenticated`'s sibling states already live here, sign-out
+ * (below) is the only place in *this* component that needs to branch on it,
+ * and the one other place it matters — gating the nav so a link only
+ * relevant to a session (Task 8's Profile page) doesn't appear for a
+ * key-authenticated caller — is a filter over `buildNavItems(...)` inside
+ * this very function, where `authMode` is already in scope. A page rendered
+ * as `children` (e.g. a future `ProfilePage`) is a sibling in the routing
+ * tree, not a props-receiving descendant of this state, so it has no way to
+ * read this value anyway; it establishes who's signed in independently, the
+ * same way `RedirectManager` fetches its own data rather than receiving it
+ * from `AdminLayout` — by calling `GET /auth/me` itself through
+ * `useAdminApi()`, which (after this task's `hooks.ts` change) now carries
+ * the session cookie automatically.
+ */
+type AuthMode = 'session' | 'key' | null;
+
 export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blog', basePath = '/blog' }: AdminLayoutProps) {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthMode>(null);
+  const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [inputKey, setInputKey] = useState('');
+  const [showApiKeyForm, setShowApiKeyForm] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [currentPath, setCurrentPath] = useState('');
 
@@ -80,35 +122,135 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
     if (typeof window === 'undefined') return;
     setCurrentPath(window.location.pathname);
 
-    const stored = sessionStorage.getItem('blogpanel_api_key');
-    const key = stored || apiKey;
-    if (!key) {
-      setInitializing(false);
-      return;
+    let cancelled = false;
+    const base = apiPath || getApiBase();
+
+    // The session cookie (if any) rides along on this same-origin fetch
+    // automatically — nothing to attach by hand. A 200 means the panel is
+    // authenticated as that user; anything else (401, or a network error)
+    // falls through to today's stored-API-key check below, byte-identical
+    // to before this function grew a session-aware first check.
+    function checkSession(): Promise<boolean> {
+      return fetch(`${base}/auth/me`, { credentials: 'same-origin' })
+        .then((res) => {
+          if (!res.ok) return false;
+          return res.json().then((data) => {
+            if (cancelled) return true;
+            setCurrentUser(data.data ?? null);
+            setAuthMode('session');
+            setIsAuthenticated(true);
+            return true;
+          });
+        })
+        .catch(() => false);
     }
 
-    const base = apiPath || getApiBase();
-    fetch(`${base}/settings`, {
-      headers: { Authorization: `Bearer ${key}` },
-    })
-      .then((res) => {
-        if (res.ok) {
-          setIsAuthenticated(true);
-        } else {
-          sessionStorage.removeItem('blogpanel_api_key');
-        }
+    function checkStoredKey() {
+      const stored = sessionStorage.getItem('blogpanel_api_key');
+      const key = stored || apiKey;
+      if (!key) {
+        if (!cancelled) setInitializing(false);
+        return;
+      }
+
+      fetch(`${base}/settings`, {
+        headers: { Authorization: `Bearer ${key}` },
       })
-      .catch(() => {
-        // Network error — still allow if key exists (offline tolerance)
-        if (key) setIsAuthenticated(true);
-      })
-      .finally(() => setInitializing(false));
+        .then((res) => {
+          if (cancelled) return;
+          if (res.ok) {
+            setAuthMode('key');
+            setIsAuthenticated(true);
+          } else {
+            sessionStorage.removeItem('blogpanel_api_key');
+          }
+        })
+        .catch(() => {
+          if (cancelled) return;
+          // Network error — still allow if key exists (offline tolerance)
+          if (key) {
+            setAuthMode('key');
+            setIsAuthenticated(true);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setInitializing(false);
+        });
+    }
+
+    void checkSession().then((sessionOk) => {
+      if (cancelled) return;
+      if (sessionOk) {
+        setInitializing(false);
+        return;
+      }
+      checkStoredKey();
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [apiKey, apiPath]);
 
   const [loginError, setLoginError] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleCredentialsLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim() || !password) return;
+
+    setLoginError('');
+    setLoginLoading(true);
+
+    try {
+      const base = apiPath || getApiBase();
+      const res = await fetch(`${base}/auth/login`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), password }),
+      });
+
+      let data: { success?: boolean; data?: SessionUser; error?: { message?: string } } | null = null;
+      try {
+        data = await res.json();
+      } catch {
+        data = null;
+      }
+
+      if (res.ok && data?.success) {
+        // The login response and `/auth/me` return the same shape today, but
+        // `/auth/me` is the one source-of-truth this component also uses on
+        // mount, so re-fetch it here rather than trust two different
+        // response shapes to describe "who is this" identically forever.
+        let user = data.data ?? null;
+        try {
+          const meRes = await fetch(`${base}/auth/me`, { credentials: 'same-origin' });
+          if (meRes.ok) {
+            const meData = await meRes.json();
+            user = meData.data ?? user;
+          }
+        } catch {
+          // A network hiccup right after a successful login doesn't undo the
+          // login itself — `user` just stays whatever the login response carried.
+        }
+        setCurrentUser(user);
+        setAuthMode('session');
+        setIsAuthenticated(true);
+      } else {
+        // The API's generic message (see auth.ts's uniform-failure `invalid()`)
+        // is shown as-is — no distinct wording for "unknown email" vs "wrong
+        // password", so this panel can't leak that distinction either.
+        setLoginError(data?.error?.message || 'Invalid email or password');
+      }
+    } catch {
+      setLoginError('Unable to connect to server');
+    } finally {
+      setLoginLoading(false);
+    }
+  };
+
+  const handleKeyLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputKey.trim()) return;
 
@@ -123,6 +265,7 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
 
       if (res.ok) {
         sessionStorage.setItem('blogpanel_api_key', inputKey);
+        setAuthMode('key');
         setIsAuthenticated(true);
       } else {
         setLoginError('Invalid API key');
@@ -132,6 +275,32 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
     } finally {
       setLoginLoading(false);
     }
+  };
+
+  const handleSignOut = async () => {
+    // Sign out of whichever mode is actually active — signing out of a
+    // session must call the API so the server-side session is revoked
+    // (leaving it alive would mean the cookie still works from anywhere
+    // else it's held), and signing out of a key must clear the stored key
+    // (calling /auth/logout for a key-authenticated caller would revoke a
+    // session that was never created, and leave the key sitting in
+    // sessionStorage as if nothing happened).
+    if (authMode === 'session') {
+      try {
+        await fetch(`${apiPath || getApiBase()}/auth/logout`, {
+          method: 'POST',
+          credentials: 'same-origin',
+        });
+      } catch {
+        // Best-effort: even if the request fails, the client below still
+        // forgets it was signed in.
+      }
+    } else {
+      sessionStorage.removeItem('blogpanel_api_key');
+    }
+    setIsAuthenticated(false);
+    setAuthMode(null);
+    setCurrentUser(null);
   };
 
   if (initializing) {
@@ -149,22 +318,77 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
       <div className="nbp-admin-login">
         <div className="nbp-login-card">
           <h1 className="nbp-login-title">Blog Admin</h1>
-          <p className="nbp-login-subtitle">Enter your API key to continue</p>
-          <form onSubmit={handleLogin}>
-            <input
-              type="password"
-              value={inputKey}
-              onChange={(e) => setInputKey(e.target.value)}
-              placeholder="Enter API key"
-              className="nbp-login-input"
-              autoFocus
-              disabled={loginLoading}
-            />
-            {loginError && <p className="nbp-login-error">{loginError}</p>}
-            <button type="submit" className="nbp-login-btn" disabled={loginLoading}>
-              {loginLoading ? 'Verifying...' : 'Sign In'}
-            </button>
-          </form>
+          {showApiKeyForm ? (
+            <>
+              <p className="nbp-login-subtitle">Enter your API key to continue</p>
+              <form onSubmit={handleKeyLogin}>
+                <input
+                  type="password"
+                  value={inputKey}
+                  onChange={(e) => setInputKey(e.target.value)}
+                  placeholder="Enter API key"
+                  className="nbp-login-input"
+                  autoFocus
+                  disabled={loginLoading}
+                />
+                {loginError && <p className="nbp-login-error">{loginError}</p>}
+                <button type="submit" className="nbp-login-btn" disabled={loginLoading}>
+                  {loginLoading ? 'Verifying...' : 'Sign In'}
+                </button>
+              </form>
+              <button
+                type="button"
+                className="nbp-login-toggle"
+                onClick={() => {
+                  setShowApiKeyForm(false);
+                  setLoginError('');
+                }}
+              >
+                Use email and password instead
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="nbp-login-subtitle">Sign in to continue</p>
+              <form onSubmit={handleCredentialsLogin}>
+                <label className="nbp-login-label" htmlFor="nbp-login-email">Email</label>
+                <input
+                  id="nbp-login-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="nbp-login-input"
+                  autoFocus
+                  autoComplete="username"
+                  disabled={loginLoading}
+                />
+                <label className="nbp-login-label" htmlFor="nbp-login-password">Password</label>
+                <input
+                  id="nbp-login-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="nbp-login-input"
+                  autoComplete="current-password"
+                  disabled={loginLoading}
+                />
+                {loginError && <p className="nbp-login-error">{loginError}</p>}
+                <button type="submit" className="nbp-login-btn" disabled={loginLoading}>
+                  {loginLoading ? 'Signing in...' : 'Sign In'}
+                </button>
+              </form>
+              <button
+                type="button"
+                className="nbp-login-toggle"
+                onClick={() => {
+                  setShowApiKeyForm(true);
+                  setLoginError('');
+                }}
+              >
+                Use an API key instead
+              </button>
+            </>
+          )}
         </div>
       </div>
     );
@@ -196,13 +420,12 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
           ))}
         </nav>
         <div className="nbp-sidebar-footer">
-          <button
-            onClick={() => {
-              sessionStorage.removeItem('blogpanel_api_key');
-              setIsAuthenticated(false);
-            }}
-            className="nbp-sidebar-link"
-          >
+          {sidebarOpen && authMode === 'session' && currentUser && (
+            <p className="nbp-sidebar-user" title={currentUser.email}>
+              Signed in as {currentUser.name}
+            </p>
+          )}
+          <button onClick={handleSignOut} className="nbp-sidebar-link">
             <span className="nbp-sidebar-icon">🚪</span>
             {sidebarOpen && <span>Sign Out</span>}
           </button>
