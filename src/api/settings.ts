@@ -2,6 +2,7 @@ import { getSettings, updateSettings } from '../lib/db';
 import { BlogSettingsSchema } from '../lib/types';
 import { jsonSuccess, jsonError, requireAuth, requirePermission } from './middleware';
 import { recordAudit, toAuditPrincipal } from '../lib/audit';
+import { revalidateBlogPaths } from '../lib/revalidate';
 
 export async function GET(request: Request) {
   try {
@@ -39,6 +40,9 @@ export async function PUT(request: Request) {
       resource: { type: 'settings', id: 'global' },
       summary: 'Updated blog settings',
     });
+
+    // Settings drive layout and listing shape; regenerate every blog surface.
+    await revalidateBlogPaths({ type: 'settings-changed' });
 
     return jsonSuccess(settings);
   } catch (error) {

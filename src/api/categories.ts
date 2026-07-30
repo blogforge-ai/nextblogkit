@@ -8,6 +8,7 @@ import {
 import { CreateCategorySchema, UpdateCategorySchema } from '../lib/types';
 import { jsonSuccess, jsonError, requireAuth, requirePermission, getSearchParams } from './middleware';
 import { recordAudit, toAuditPrincipal } from '../lib/audit';
+import { revalidateBlogPaths } from '../lib/revalidate';
 
 export async function GET(request: Request) {
   try {
@@ -51,6 +52,8 @@ export async function POST(request: Request) {
       summary: `Created category "${category.name}"`,
     });
 
+    await revalidateBlogPaths({ type: 'category-changed', slug: category.slug });
+
     return jsonSuccess(category, undefined, 201);
   } catch (error) {
     console.error('[blogpanel] POST /categories error:', error);
@@ -87,6 +90,8 @@ export async function PUT(request: Request) {
       summary: `Updated category "${category.name}"`,
     });
 
+    await revalidateBlogPaths({ type: 'category-changed', slug: category.slug });
+
     return jsonSuccess(category);
   } catch (error) {
     console.error('[blogpanel] PUT /categories error:', error);
@@ -114,6 +119,8 @@ export async function DELETE(request: Request) {
       resource: { type: 'category', id, label: deleted.name },
       summary: `Deleted category "${deleted.name}"`,
     });
+
+    await revalidateBlogPaths({ type: 'category-changed', slug: deleted.slug });
 
     return jsonSuccess({ deleted: true });
   } catch (error) {

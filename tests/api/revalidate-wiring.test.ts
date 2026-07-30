@@ -8,6 +8,12 @@ vi.mock('../../src/lib/revalidate', () => ({
 }));
 
 import { POST as postPost, PUT as putPost, DELETE as deletePost } from '../../src/api/posts';
+import {
+  POST as postCategory,
+  PUT as putCategory,
+  DELETE as deleteCategory,
+} from '../../src/api/categories';
+import { PUT as putSettings } from '../../src/api/settings';
 import { createApiToken, getCollection } from '../../src/lib/db';
 
 const API_KEY = 'test-api-key-that-is-at-least-32-characters-long';
@@ -80,3 +86,27 @@ describe('posts handlers fire revalidation', () => {
   });
 });
 
+
+describe('categories and settings fire revalidation', () => {
+  it('category POST/PUT/DELETE fire category-changed with the slug', async () => {
+    const res = await postCategory(authedRequest('POST', { name: 'RV News' }));
+    const { data } = await res.json();
+    expect(revalidateBlogPaths).toHaveBeenCalledWith({ type: 'category-changed', slug: data.slug });
+    revalidateBlogPaths.mockClear();
+    await putCategory(authedRequest('PUT', { name: 'RV Newsroom' }, `?id=${data._id}`));
+    expect(revalidateBlogPaths).toHaveBeenCalledWith(expect.objectContaining({ type: 'category-changed' }));
+    revalidateBlogPaths.mockClear();
+    await deleteCategory(authedRequest('DELETE', undefined, `?id=${data._id}`));
+    expect(revalidateBlogPaths).toHaveBeenCalledWith(expect.objectContaining({ type: 'category-changed' }));
+  });
+
+  it('settings PUT fires settings-changed', async () => {
+    await putSettings(authedRequest('PUT', { postsPerPage: 12 }));
+    expect(revalidateBlogPaths).toHaveBeenCalledWith({ type: 'settings-changed' });
+  });
+
+  it('a failed category create fires nothing', async () => {
+    await postCategory(authedRequest('POST', { name: '' }));
+    expect(revalidateBlogPaths).not.toHaveBeenCalled();
+  });
+});
