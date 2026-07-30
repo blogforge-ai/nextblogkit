@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Collection } from 'mongodb';
 import {
   createSession, resolveSession, revokeSession, revokeAllSessionsForUser,
   SESSION_TTL_DAYS, SESSION_COOKIE_NAME,
@@ -43,6 +44,52 @@ describe('resolveSession', () => {
     expect(((await col.findOne({}))!.lastSeenAt as Date).getTime()).toBe(first.getTime());
 
     await col.updateMany({}, { $set: { lastSeenAt: new Date(Date.now() - 2 * 86400_000) } });
+    await resolveSession(token);
+    expect(((await col.findOne({}))!.lastSeenAt as Date).getTime()).toBeGreaterThan(Date.now() - 60_000);
+  });
+
+  /**
+   * `lastSeenAt` is a convenience, not part of what makes a session valid —
+   * the same best-effort philosophy as audit writes and IndexNow pings
+   * elsewhere in this codebase. A transient failure on that refresh write
+   * must never turn a successful auth check on an otherwise-valid session
+   * into a thrown exception.
+   *
+   * `Collection.prototype.updateOne` is spied at the driver-class level,
+   * rather than on a collection instance this test obtains itself: `db.ts`'s
+   * `getCollection` calls `Db#collection(name)`, which returns a fresh
+   * `Collection` instance on every call (not a cached one), so a spy on an
+   * instance this test holds would never be the instance `resolveSession`
+   * uses internally. Spying on the shared prototype method intercepts the
+   * very next `updateOne` call on any collection, including the one
+   * `resolveSession` is about to make.
+   */
+  it('still resolves a valid session even when the lastSeenAt refresh write rejects', async () => {
+    const { token } = await createSession('user-1');
+    const col = await getCollection('nbk_sessions');
+    // Force the refresh branch to run.
+    await col.updateMany({}, { $set: { lastSeenAt: new Date(Date.now() - 2 * 86400_000) } });
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const updateSpy = vi
+      .spyOn(Collection.prototype, 'updateOne')
+      .mockRejectedValueOnce(new Error('transient write failure'));
+
+    try {
+      const resolved = await resolveSession(token);
+      expect(resolved?.userId).toBe('user-1');
+      expect(warnSpy).toHaveBeenCalled();
+    } finally {
+      updateSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+
+    // The failed write never persisted — it left the stale value in place
+    // rather than silently claiming a refresh that didn't happen.
+    const stored = (await col.findOne({}))!.lastSeenAt as Date;
+    expect(stored.getTime()).toBeLessThan(Date.now() - 24 * 3600_000);
+
+    // And a subsequent call, with the mock restored, refreshes it normally.
     await resolveSession(token);
     expect(((await col.findOne({}))!.lastSeenAt as Date).getTime()).toBeGreaterThan(Date.now() - 60_000);
   });

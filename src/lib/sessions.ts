@@ -59,6 +59,18 @@ export async function createSession(userId: string): Promise<{ token: string; ex
  * request this session makes would turn every authenticated GET into a write,
  * for information ("still being used") that does not need second-level
  * precision.
+ *
+ * That refresh is best-effort, the same philosophy as the audit writes and
+ * IndexNow pings elsewhere in this codebase: `lastSeenAt` is a convenience
+ * ("when was this session last used"), not part of what makes a session
+ * valid. A transient write failure (a network blip, a replica election, a
+ * write timeout) must not turn a successful auth check on an otherwise-valid
+ * session into a thrown exception — the session already resolved correctly
+ * before this write was attempted, and the caller asked "is this session
+ * good", not "did the housekeeping write succeed". So the update is wrapped
+ * and swallowed: on failure the session is still returned (with its
+ * `lastSeenAt` exactly as read — nothing was persisted, so nothing in memory
+ * claims otherwise), and the next call gets another chance to refresh it.
  */
 export async function resolveSession(token: string): Promise<Session | null> {
   if (!token) return null;
@@ -72,8 +84,12 @@ export async function resolveSession(token: string): Promise<Session | null> {
   if (session.expiresAt.getTime() <= now.getTime()) return null;
 
   if (now.getTime() - session.lastSeenAt.getTime() >= LAST_SEEN_REFRESH_MS) {
-    await col.updateOne({ tokenHash }, { $set: { lastSeenAt: now } });
-    session.lastSeenAt = now;
+    try {
+      await col.updateOne({ tokenHash }, { $set: { lastSeenAt: now } });
+      session.lastSeenAt = now;
+    } catch (error) {
+      console.warn('[blogpanel] resolveSession: failed to refresh lastSeenAt (session remains valid):', error);
+    }
   }
 
   return session;

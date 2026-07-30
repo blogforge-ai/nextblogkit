@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { Collection, MongoServerError } from 'mongodb';
 import {
   createUser, getUserByEmail, getUserById, listUsers,
   updateUser, setUserPassword, countActiveAdmins, toPublicUser,
@@ -75,6 +76,61 @@ describe('createUser', () => {
       .find({ email: 'priya@example.com' })
       .toArray();
     expect(rows).toHaveLength(1);
+  });
+
+  /**
+   * The concurrency test above is an integration-level check: it fires a
+   * genuine race, but which guard actually catches the duplicate depends on
+   * event-loop timing — a prior instrumented run found the `insertOne` catch
+   * is reached only a minority of the time, with `findOne` usually winning
+   * the race instead. That makes the test above a poor regression guard for
+   * the `insertOne` catch specifically: it could stop working and this suite
+   * would very likely keep passing.
+   *
+   * This test is the deterministic one: `Collection.prototype.insertOne` is
+   * stubbed (at the driver-class level, not on an instance — `getCollection`
+   * returns a fresh `Collection` per call, so an instance obtained here would
+   * never be the one `createUser` uses internally; see the identical note in
+   * `tests/lib/sessions.test.ts`) to reject with exactly the shape MongoDB's
+   * unique index produces — a `MongoServerError` carrying `code: 11000` —
+   * with nothing already in the collection for `findOne` to catch first. That
+   * guarantees the failure can only be caught by the `insertOne` catch this
+   * task added, and pins its output to the exact same message the `findOne`
+   * branch throws.
+   */
+  it('a raw MongoServerError (code 11000) from insertOne is normalized to the same message as the findOne check', async () => {
+    const insertSpy = vi
+      .spyOn(Collection.prototype, 'insertOne')
+      .mockRejectedValueOnce(
+        new MongoServerError({
+          message: 'E11000 duplicate key error collection: blogpanel_test.nbk_users index: email_1',
+          code: 11000,
+        })
+      );
+
+    try {
+      await expect(createUser(input())).rejects.toThrow(
+        '[blogpanel] createUser: an account with email "priya@example.com" already exists.'
+      );
+    } finally {
+      insertSpy.mockRestore();
+    }
+
+    // Nothing was actually written — the stubbed insertOne never committed.
+    const rows = await (await getCollection('nbk_users')).find({}).toArray();
+    expect(rows).toHaveLength(0);
+  });
+
+  it('a non-duplicate-key insertOne failure is not swallowed or reworded', async () => {
+    const insertSpy = vi
+      .spyOn(Collection.prototype, 'insertOne')
+      .mockRejectedValueOnce(new Error('connection reset'));
+
+    try {
+      await expect(createUser(input())).rejects.toThrow('connection reset');
+    } finally {
+      insertSpy.mockRestore();
+    }
   });
 });
 
