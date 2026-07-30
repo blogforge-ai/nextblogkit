@@ -1,8 +1,32 @@
 import { CopyButton } from './copy-button';
 
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebSite',
+      '@id': 'https://blogpanel.butterblogs.com#website',
+      url: 'https://blogpanel.butterblogs.com',
+      name: 'Next BlogPanel',
+    },
+    {
+      '@type': 'SoftwareApplication',
+      name: 'next-blogpanel',
+      description:
+        'A complete, drop-in blog engine for Next.js — admin panel, block editor, SEO/AEO engine, and media, backed by your own MongoDB.',
+      applicationCategory: 'DeveloperApplication',
+      operatingSystem: 'Node.js 18+',
+      license: 'https://opensource.org/licenses/MIT',
+      installUrl: 'https://www.npmjs.com/package/next-blogpanel',
+      offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    },
+  ],
+};
+
 export default function Home() {
   return (
     <main className="container">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       {/* Hero Section */}
       <section className="hero">
         <h1>A complete, drop-in blog engine for Next.js.</h1>
