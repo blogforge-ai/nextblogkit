@@ -709,6 +709,17 @@
   font-size: 0.8125rem;
 }
 
+/* Profile (Task 8) — the Profile and Password cards side by side. Same
+ * two-column shape as `.nbp-dashboard-grid`, kept as its own class rather
+ * than reused: this page's two cards are unrelated in content to the
+ * dashboard's, and collapsing them under a shared "dashboard" name would
+ * make a future change to one silently affect the other. */
+.nbp-profile-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+}
+
 /* Users — reveal-once panel for a temporary password (create or reset).
  * Same warning-bordered-box-with-a-code-block-and-a-copy-button shape as
  * `ApiTokensSection`'s inline-styled token reveal (`SettingsPage.tsx`), just
@@ -882,6 +893,10 @@
   }
 
   .nbp-dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .nbp-profile-grid {
     grid-template-columns: 1fr;
   }
 

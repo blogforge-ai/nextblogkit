@@ -916,6 +916,15 @@ export default function AdminUsers() {
 }
 `,
     },
+    {
+      path: `${adminDir}/profile/page.tsx`,
+      content: `import { ProfilePage } from 'next-blogpanel/admin';
+
+export default function AdminProfile() {
+  return <ProfilePage />;
+}
+`,
+    },
 
     // ---- API Routes ----
     {

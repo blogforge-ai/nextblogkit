@@ -165,3 +165,38 @@ describe('AdminLayout API-key input accessibility', () => {
     expect(input.type).toBe('password');
   });
 });
+
+/**
+ * Additive: Task 8's Profile page only makes sense for a session-
+ * authenticated caller (a master key or API token has no `nbk_users` row,
+ * hence no profile of its own — see `ProfilePage.tsx`'s own comment). Pins
+ * the visibility rule described on `buildNavItems`'s doc comment: the item
+ * itself is unconditional (asserted separately in
+ * `tests/docs/upgrading.test.ts`, which calls `buildNavItems` directly), but
+ * this render filters it out specifically for `authMode === 'key'`.
+ */
+describe('AdminLayout Profile nav item', () => {
+  it('shows Profile for a session-authenticated caller', async () => {
+    mockFetch((url) => {
+      if (url.endsWith('/auth/me')) {
+        return new Response(JSON.stringify({ success: true, data: { email: 'p@x.com', name: 'Priya', role: 'admin' } }), { status: 200 });
+      }
+      return new Response(null, { status: 401 });
+    });
+    render(<AdminLayout apiPath="/api/blog">panel-body</AdminLayout>);
+    await waitFor(() => expect(screen.getByText('panel-body')).toBeTruthy());
+    expect(screen.getByText('Profile')).toBeTruthy();
+  });
+
+  it('hides Profile for a key-authenticated caller', async () => {
+    sessionStorage.setItem('blogpanel_api_key', 'a-valid-test-key');
+    mockFetch((url) => {
+      if (url.endsWith('/auth/me')) return new Response(null, { status: 401 });
+      if (url.endsWith('/settings')) return new Response('{"success":true}', { status: 200 });
+      return new Response(null, { status: 401 });
+    });
+    render(<AdminLayout apiPath="/api/blog">panel-body</AdminLayout>);
+    await waitFor(() => expect(screen.getByText('panel-body')).toBeTruthy());
+    expect(screen.queryByText('Profile')).toBeNull();
+  });
+});

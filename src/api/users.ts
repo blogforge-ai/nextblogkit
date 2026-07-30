@@ -5,6 +5,7 @@ import { CreateUserSchema, UpdateUserSchema } from '../lib/types';
 import { MIN_PASSWORD_LENGTH } from '../lib/passwords';
 import { jsonSuccess, jsonError, requireAuth, requirePermission, requireSameOrigin, getSearchParams } from './middleware';
 import { recordAudit, toAuditPrincipal } from '../lib/audit';
+import type { Principal } from '../lib/permissions';
 
 /**
  * Team-account management (1.3.0) — who else can sign in, and as what role.
@@ -31,6 +32,77 @@ import { recordAudit, toAuditPrincipal } from '../lib/audit';
 const ResetPasswordSchema = z.object({
   password: z.string().min(MIN_PASSWORD_LENGTH, `Password must be at least ${MIN_PASSWORD_LENGTH} characters`),
 });
+
+/**
+ * `PUT ?self=1` — the self-service counterpart to the admin-only path in
+ * `PUT` below. Every other mutation in this file gates on `users:write`
+ * (see the module comment above); this one deliberately does NOT call
+ * `requirePermission` at all, on purpose, and that is not a bug for a future
+ * hardening pass — or the enforcement scanner (`tests/api/enforcement.test.ts`)
+ * — to "fix" by adding one:
+ *
+ *   - `users:write` is admin-only. An author editing their own byline
+ *     (name/avatar/bio/url) is not a team-management action — it is the same
+ *     kind of self-service act as changing your own password
+ *     (`auth.ts`'s `changePassword`, which is likewise ungated by any
+ *     `Action` in the permission table). Requiring `users:write` here would
+ *     mean only an admin could update their own avatar.
+ *   - This is NOT open season on the whole `nbk_users` row: the block below
+ *     builds the update from exactly `name`/`avatar`/`bio`/`url`, and never
+ *     forwards `role` or `active` to `updateUser` even when the caller's
+ *     body carries them — see the comment at that call site. Self-service
+ *     is scoped to "your own byline", not "your own account record".
+ *   - The caller's IDENTITY is not caller-supplied either: this always
+ *     targets `principal.id` from the authenticated session, never an `id`
+ *     query param, so there is no way to reach this code path and edit
+ *     someone else's row.
+ *
+ * `requireAuth` and `requireSameOrigin` still both run — in `PUT` below,
+ * before this is ever called — so this path is exactly as authenticated and
+ * CSRF-guarded as the admin one; it is only the role-based permission check
+ * that this path skips.
+ */
+async function updateSelf(request: Request, principal: Principal): Promise<Response> {
+  // Only a session-authenticated team account (`kind: 'user'`) has a row in
+  // `nbk_users` — and therefore a "self" — to update. A master key acts for
+  // the whole install and an API token acts for whatever it was granted;
+  // neither corresponds to any one account record, so `?self=1` means
+  // nothing for either and is refused outright rather than silently no-op'd
+  // or made to update some arbitrary row.
+  if (principal.kind !== 'user') {
+    return jsonError('VALIDATION_ERROR', '`self=1` requires a signed-in account — there is no "self" for a master key or API token', 400);
+  }
+
+  const parsed = UpdateUserSchema.safeParse(await request.json());
+  if (!parsed.success) {
+    const errors = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
+    return jsonError('VALIDATION_ERROR', errors.join('; '));
+  }
+
+  // `parsed.data` may still carry `role`/`active` — `UpdateUserSchema` is
+  // shared with the admin path and accepts both — but only these four
+  // fields are ever forwarded to `updateUser`. This is the actual
+  // enforcement point for "no self-promotion", not merely a schema
+  // omission: even a caller who sends `{ role: 'admin' }` alongside a
+  // legitimate name change has `role` silently dropped here, never reaching
+  // the database.
+  const updated = await updateUser(principal.id, {
+    name: parsed.data.name,
+    avatar: parsed.data.avatar,
+    bio: parsed.data.bio,
+    url: parsed.data.url,
+  });
+  if (!updated) return jsonError('NOT_FOUND', 'User not found', 404);
+
+  await recordAudit({
+    principal: toAuditPrincipal(principal),
+    action: 'users:write',
+    resource: { type: 'user', id: principal.id, label: principal.email },
+    summary: `${principal.email} updated their own profile`,
+  });
+
+  return jsonSuccess(updated);
+}
 
 export async function GET(request: Request) {
   try {
@@ -129,10 +201,18 @@ export async function PUT(request: Request) {
     if (!auth.ok) return auth.response;
     const originDenied = requireSameOrigin(request, auth.principal);
     if (originDenied) return originDenied;
+
+    const { id, self } = getSearchParams(request);
+
+    // `?self=1` is the self-service path (see `updateSelf`'s own comment for
+    // why it deliberately skips the `requirePermission` call two lines
+    // below) — checked, and dispatched away, before that call so an author
+    // with no `users:write` grant never reaches it.
+    if (self) return await updateSelf(request, auth.principal);
+
     const denied = requirePermission(auth, 'users:write');
     if (denied) return denied;
 
-    const { id } = getSearchParams(request);
     if (!id) return jsonError('VALIDATION_ERROR', 'id is required');
 
     const parsed = UpdateUserSchema.safeParse(await request.json());

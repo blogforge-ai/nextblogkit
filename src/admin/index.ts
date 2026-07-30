@@ -9,6 +9,7 @@ export { SEOPanel } from './SEOPanel';
 export { AuditLog } from './AuditLog';
 export { RedirectManager } from './RedirectManager';
 export { UserManager } from './UserManager';
+export { ProfilePage } from './ProfilePage';
 export { VariantPicker } from './VariantPicker';
 export {
   useAdminApi,

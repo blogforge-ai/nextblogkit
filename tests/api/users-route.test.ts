@@ -77,6 +77,84 @@ describe('PUT /users', () => {
   });
 });
 
+describe('PUT /users?self=1', () => {
+  it('lets a signed-in author update their own name, avatar, bio and url', async () => {
+    const author = await createUser({ email: 'me@example.com', name: 'Old Name', role: 'author', password: 'a-long-enough-password' });
+    const { token } = await createSession(String(author._id));
+    const res = await PUT(new Request('https://site.test/api/blog/users?self=1', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', origin: 'https://site.test', cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      body: JSON.stringify({ name: 'New Name', avatar: 'https://img.test/me.png', bio: 'Hello there', url: 'https://me.test' }),
+    }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data.name).toBe('New Name');
+    expect(body.data.avatar).toBe('https://img.test/me.png');
+    expect(body.data.bio).toBe('Hello there');
+    expect(body.data.url).toBe('https://me.test');
+    expect((await getUserByEmail('me@example.com'))!.name).toBe('New Name');
+  });
+
+  it('changes the name but silently refuses role/active in the same body — self-promotion is not a thing', async () => {
+    const author = await createUser({ email: 'sneaky@example.com', name: 'Sneaky', role: 'author', password: 'a-long-enough-password' });
+    const { token } = await createSession(String(author._id));
+    const res = await PUT(new Request('https://site.test/api/blog/users?self=1', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', origin: 'https://site.test', cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      body: JSON.stringify({ name: 'Still Sneaky', role: 'admin', active: false }),
+    }));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.data.name).toBe('Still Sneaky');
+    expect(body.data.role).toBe('author');
+    expect(body.data.active).toBe(true);
+    const stored = await getUserByEmail('sneaky@example.com');
+    expect(stored!.role).toBe('author');
+    expect(stored!.active).toBe(true);
+  });
+
+  it('refuses a master-key caller — there is no "self" for a machine credential', async () => {
+    const res = await PUT(req('PUT', { name: 'Nope' }, '?self=1'));
+    expect(res.status).toBe(400);
+  });
+
+  it('refuses a Bearer API-token caller — same reasoning as the master key', async () => {
+    const { plainToken } = await createApiToken('An Editor', 'editor');
+    const res = await PUT(req('PUT', { name: 'Nope' }, '?self=1', { authorization: `Bearer ${plainToken}` }));
+    expect(res.status).toBe(400);
+  });
+
+  it('still refuses a cross-origin cookie mutation, same as the admin path', async () => {
+    const author = await createUser({ email: 'cross@example.com', name: 'Cross', role: 'author', password: 'a-long-enough-password' });
+    const { token } = await createSession(String(author._id));
+    const res = await PUT(new Request('https://site.test/api/blog/users?self=1', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', origin: 'https://evil.test', cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      body: JSON.stringify({ name: 'Hacked' }),
+    }));
+    expect(res.status).toBe(403);
+  });
+
+  it('requires no users:write grant — an author (never granted it) can still edit their own byline', async () => {
+    const author = await createUser({ email: 'noperm@example.com', name: 'No Perm', role: 'author', password: 'a-long-enough-password' });
+    const { token } = await createSession(String(author._id));
+    // Sanity check: this same author is refused the admin-only path.
+    const adminPathRes = await PUT(new Request(`https://site.test/api/blog/users?id=${author._id}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', origin: 'https://site.test', cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      body: JSON.stringify({ name: 'Via Admin Path' }),
+    }));
+    expect(adminPathRes.status).toBe(403);
+
+    const selfRes = await PUT(new Request('https://site.test/api/blog/users?self=1', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', origin: 'https://site.test', cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      body: JSON.stringify({ name: 'Via Self Path' }),
+    }));
+    expect(selfRes.status).toBe(200);
+  });
+});
+
 describe('POST /users?action=reset-password', () => {
   it('sets a new password and revokes every session of that user', async () => {
     const user = await createUser({ email: 'reset@example.com', name: 'R', role: 'author', password: 'a-long-enough-password' });

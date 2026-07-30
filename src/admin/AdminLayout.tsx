@@ -42,6 +42,20 @@ interface AdminLayoutProps {
  * a bespoke visibility rule of its own. An editor or author who clicks it
  * gets the same 403-on-click as Audit Log, not a new failure mode.
  *
+ * The Profile item (Task 8) is the opposite case: it needs no role signal at
+ * all — `PUT /users?self=1` and `POST /auth/change-password` both work for
+ * every role — but it is meaningless for a *key*-authenticated caller rather
+ * than a low-privileged one, since a master key or API token has no
+ * `nbk_users` row to be a profile for. That signal (`authMode`, below) DOES
+ * already reach this component, unlike role, so unlike Audit Log/Users this
+ * item gets a real visibility rule rather than an unconditional listing: the
+ * render below filters it out of `buildNavItems`'s result when
+ * `authMode === 'key'`. `buildNavItems` itself stays unconditional — the
+ * filter lives only in the render, where `authMode` is in scope — so the
+ * nav/scaffold agreement test (`tests/docs/upgrading.test.ts`), which calls
+ * `buildNavItems` directly with no `authMode` to give it, still sees every
+ * item including this one and still finds its scaffolded page.
+ *
  * Exported so tests can assert the invariant this list quietly depends on:
  * every item here must have a matching page in the `init` scaffold
  * (src/cli/templates.ts). The Audit Log item shipped without one for existing
@@ -61,6 +75,7 @@ export function buildNavItems(adminPath: string) {
     { label: 'Audit Log', href: `${adminPath}/audit`, icon: '📜' },
     { label: 'Users', href: `${adminPath}/users`, icon: '👥' },
     { label: 'Settings', href: `${adminPath}/settings`, icon: '⚙️' },
+    { label: 'Profile', href: `${adminPath}/profile`, icon: '🙋' },
   ];
 }
 
@@ -436,16 +451,22 @@ export function AdminLayout({ children, apiKey, apiPath, adminPath = '/admin/blo
           </button>
         </div>
         <nav className="nbp-sidebar-nav">
-          {buildNavItems(adminPath).map((item) => (
-            <a
-              key={item.href}
-              href={item.href}
-              className={`nbp-sidebar-link ${currentPath === item.href ? 'active' : ''}`}
-            >
-              <span className="nbp-sidebar-icon">{item.icon}</span>
-              {sidebarOpen && <span>{item.label}</span>}
-            </a>
-          ))}
+          {/* See the Profile paragraph on `buildNavItems`'s own doc comment
+              above: this is the one nav item filtered on `authMode` rather
+              than listed unconditionally, because `authMode` — unlike
+              role — is a signal this component actually has. */}
+          {buildNavItems(adminPath)
+            .filter((item) => !(item.label === 'Profile' && authMode === 'key'))
+            .map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className={`nbp-sidebar-link ${currentPath === item.href ? 'active' : ''}`}
+              >
+                <span className="nbp-sidebar-icon">{item.icon}</span>
+                {sidebarOpen && <span>{item.label}</span>}
+              </a>
+            ))}
         </nav>
         <div className="nbp-sidebar-footer">
           {sidebarOpen && authMode === 'session' && currentUser && (
