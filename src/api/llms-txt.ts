@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getEnvConfig, getConfig } from '../lib/config';
-import { listPosts } from '../lib/db';
-import { getSettings } from '../lib/db';
+import { listPosts, getSettings } from '../lib/db';
 import { generateLlmsTxt, generateLlmsFullTxt, eligibleForLlms, type LlmsOptions } from '../lib/llms';
 
 async function llmsContext(): Promise<{ posts: import('../lib/types').BlogPost[]; opts: LlmsOptions }> {

@@ -83,3 +83,16 @@ describe('generateLlmsFullTxt', () => {
     expect(warn.mock.calls.some((args) => String(args[0]).includes('explodes'))).toBe(true);
   });
 });
+
+describe('postUrl without a site URL', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('still emits a relative link (never a malformed one) but warns once, matching sitemap/rss', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const txt = generateLlmsTxt([post()], { ...OPTS, siteUrl: '' });
+    expect(txt).toContain('- [Churning 101](/blog/churning-101): How butter gets made.');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('[blogpanel]'));
+  });
+});
