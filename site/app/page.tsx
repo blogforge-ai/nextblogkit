@@ -25,7 +25,7 @@ const jsonLd = {
 
 export default function Home() {
   return (
-    <main className="container">
+    <div className="container">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       {/* Hero Section */}
       <section className="hero">
@@ -126,6 +126,6 @@ BLOGPANEL_SITE_NAME="Your Site"`}
           </li>
         </ol>
       </section>
-    </main>
+    </div>
   );
 }

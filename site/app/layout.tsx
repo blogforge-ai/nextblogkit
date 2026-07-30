@@ -9,6 +9,7 @@ export const metadata: Metadata = {
   title: { default: 'Next BlogPanel — a drop-in blog engine for Next.js', template: '%s — Next BlogPanel' },
   description:
     'A complete, drop-in blog engine for Next.js — admin panel, block editor, SEO/AEO engine, and media, all backed by your own MongoDB.',
+  alternates: { canonical: './' },
   openGraph: { images: ['/og.png'], siteName: 'Next BlogPanel' },
   twitter: { card: 'summary_large_image', images: ['/og.png'] },
 };

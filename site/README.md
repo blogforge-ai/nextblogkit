@@ -18,19 +18,25 @@ pnpm --dir site build                        # static export to site/out/
 pnpm --dir site test                         # vitest
 ```
 
-Subsequent installs (once `site/pnpm-lock.yaml` and `site/node_modules` already exist) can drop
-the flag, but `--ignore-workspace` is always safe to include and is the one that's guaranteed to
-work.
+Every install needs the flag — workspace discovery walks up from `site/` to the repo root on
+every run, not just the first, so there is no point at which `site/pnpm-lock.yaml` and
+`site/node_modules` already existing lets you drop it. Always pass `--ignore-workspace`.
 
 ## Deploying to Vercel
 
 1. Import this GitHub repository as a **new** Vercel project (separate from any project you may
    already have for the `next-blogpanel` package itself).
-2. Set **Root Directory** to `site/`.
+2. Set **Root Directory** to `site/`, and leave **Include source files outside of the Root
+   Directory in the Build Step** enabled (it's on by default) — the build reads `../docs` at
+   build time, and disabling it breaks the docs pages.
 3. Framework preset: **Next.js** (auto-detected).
-4. No environment variables are required — leave that section empty.
-5. Deploy. Vercel will run `pnpm install` / `pnpm build` scoped to `site/` and serve the static
-   export.
+4. In **Settings → Build and Deployment**, override the **Install Command** to
+   `pnpm install --ignore-workspace`. Vercel's default `pnpm install` hits the same silent
+   workspace no-op documented above for local installs — `site/` isn't a pnpm-workspace member,
+   so without the override Vercel would install nothing and the build would fail.
+5. No environment variables are required — leave that section empty.
+6. Deploy. Vercel will run the overridden install command and `pnpm build`, both scoped to
+   `site/`, and serve the static export.
 
 ### Domain
 
