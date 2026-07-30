@@ -713,15 +713,12 @@ Generates the IndexNow key the first time it finds none (see [configuration.md](
 
 Freshly scaffolded blog pages are ISR: rendered once, served from the framework cache, regenerated at most every 5 minutes (`export const revalidate = 300` in each page — the number is yours to tune) — and regenerated *instantly* when the admin API creates, updates or deletes a post, category or setting. Page views stop querying MongoDB.
 
-`init` never overwrites your files, so an app that upgrades the package keeps its existing fully-dynamic pages: nothing breaks, nothing gets faster. To opt in without re-scaffolding, add to each blog page:
+`init` never overwrites your files, so an app that upgrades the package keeps its existing fully-dynamic pages: nothing breaks, nothing gets faster. Opting in by hand is one line on one of your pages and real surgery on the other two.
+
+**`[slug]/page.tsx` is the one-liner.** It reads no query strings, so the export takes effect exactly as written:
 
 ```ts
 export const revalidate = 300;
-```
-
-and to `[slug]/page.tsx` additionally:
-
-```ts
 export const dynamicParams = true;
 
 export async function generateStaticParams() {
@@ -729,6 +726,13 @@ export async function generateStaticParams() {
   return posts.map((post) => ({ slug: post.slug }));
 }
 ```
+
+**The listing and category pages are not.** A pre-1.4.0 listing page reads `searchParams` (`?page=`, `?category=`, `?q=`) and a pre-1.4.0 category page reads `?page=` — and a Next.js page that reads query strings is forced dynamic, which makes `export const revalidate` on it **silently do nothing**. No error, no warning, no build output saying so: the export is ignored and the page goes on querying MongoDB on every view. Two changes have to land first, in this order:
+
+1. **Stop reading `searchParams` entirely** — the prop and every use of it. Server-side `?q=` and `?category=` handling on the listing is vestigial: `BlogSearch` is a client-side island that queries the public API, and category filtering already has its own `/category/[slug]` pages.
+2. **Move pagination onto path routes.** Page 1 stays where it is; pages 2 and up move to new `page/[n]` and `category/[slug]/page/[n]` routes, with `Pagination` given the new `pageHref` prop so its links point at paths instead of query strings (see the next section).
+
+Only once a page reads no query strings does `export const revalidate = 300` on it mean anything. The fastest way to see the finished shape is to run `npx next-blogpanel init` in a scratch project and read the five scaffolded blog pages it writes.
 
 The API-side revalidation ships either way and is a harmless no-op on pages that are still dynamic.
 
