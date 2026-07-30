@@ -336,6 +336,11 @@ export default async function BlogPage({ params }: { params: Promise<{ n: string
   const { n } = await params;
   const page = parseInt(n, 10);
   if (!Number.isInteger(page) || page < 2) redirect('${blogUrl}');
+  // parseInt() stops at the first non-digit and ignores leading zeros, so
+  // '2abc' and '02' both parse to 2 — three URLs rendering one page, with no
+  // canonical between them. Only the spelling that round-trips is this page's
+  // URL; everything else redirects to it.
+  if (String(page) !== n) redirect(\`${blogUrl}/page/\${page}\`);
 
   // getSettings() is read at regeneration time, not per view — see the
   // listing page's comment for why.
@@ -737,6 +742,9 @@ export default async function CategoryPageN({ params }: { params: Promise<{ slug
   const { slug, n } = await params;
   const page = parseInt(n, 10);
   if (!Number.isInteger(page) || page < 2) redirect(\`${blogUrl}/category/\${slug}\`);
+  // '2abc' and '02' both parse to 2 — see the listing pagination page for why
+  // only the round-tripping spelling is allowed to render.
+  if (String(page) !== n) redirect(\`${blogUrl}/category/\${slug}/page/\${page}\`);
 
   // getSettings() is read at regeneration time, not per view — see the
   // listing page's comment for why.

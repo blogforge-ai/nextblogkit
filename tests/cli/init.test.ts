@@ -198,6 +198,23 @@ describe('init — scaffolded pages are static with path-based pagination', () =
     expect(content).toContain('pageHref');
   });
 
+  it('both pagination routes redirect any non-canonical spelling of the page number', async () => {
+    // parseInt('2abc', 10) is 2 and parseInt('02', 10) is 2, so without this
+    // guard /blog/page/2abc, /blog/page/02 and /blog/page/2 would each render
+    // page 2 at a URL of its own — duplicate content with no canonical, in an
+    // SEO product. Only the round-tripping spelling renders.
+    dir = makeProject([]);
+    await runInit(dir);
+
+    const listing = read('blog', 'page', '[n]', 'page.tsx');
+    expect(listing).toContain('String(page) !== n');
+    expect(listing).toContain('redirect(`/blog/page/${page}`)');
+
+    const category = read('blog', 'category', '[slug]', 'page', '[n]', 'page.tsx');
+    expect(category).toContain('String(page) !== n');
+    expect(category).toContain('redirect(`/blog/category/${slug}/page/${page}`)');
+  });
+
   it('the category page is ISR with build-time params and no query strings', async () => {
     dir = makeProject([]);
     await runInit(dir);
