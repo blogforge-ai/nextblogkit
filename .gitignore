@@ -8,3 +8,5 @@ coverage/
 *.tgz
 .claude/
 plan.md
+.vercel
+.env*
