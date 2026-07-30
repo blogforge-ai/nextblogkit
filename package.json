@@ -1,6 +1,6 @@
 {
   "name": "next-blogpanel",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "A drop-in blog engine for Next.js — admin panel, block editor, SEO, and media, all backed by your own MongoDB.",
   "license": "MIT",
   "author": "Santosh Patidar",
