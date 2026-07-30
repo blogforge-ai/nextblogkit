@@ -248,10 +248,25 @@ export interface HowToStructuredData {
   }[];
 }
 
+/** Leaf node types whose siblings are inline runs of the same sentence — no separator between them. */
+const INLINE_LEAF_TYPES = new Set(['text', 'hardBreak']);
+
+/**
+ * Walks a HowTo title/step's content into plain text for JSON-LD.
+ *
+ * Children that are themselves inline leaves (`text`, `hardBreak` — the
+ * makeup of a single `paragraph`) are concatenated with no separator, same as
+ * markdown.ts's `inline()`. Children that are block-level nodes (multiple
+ * `paragraph`s inside one `howToStep`) are joined with a single space,
+ * mirroring markdown.ts's `howTo` case (`(s.content || []).map(renderBlock).join(' ')`)
+ * — without it, two step paragraphs ran together as
+ * "Boil water.Let it cool." with no space at all.
+ */
 function howToTextContent(node: BlockContent): string {
   if (node.text) return node.text;
   if (!node.content) return '';
-  return node.content.map(howToTextContent).join('');
+  const separator = node.content.every((child) => INLINE_LEAF_TYPES.has(child.type)) ? '' : ' ';
+  return node.content.map(howToTextContent).filter(Boolean).join(separator);
 }
 
 function findFirstHowTo(content: BlockContent[]): BlockContent | null {

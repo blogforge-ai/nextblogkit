@@ -44,4 +44,25 @@ describe('generateHowToStructuredData', () => {
   it('returns null when no howTo block exists', () => {
     expect(generateHowToStructuredData({ content: [{ type: 'paragraph', content: [] }] } as never)).toBeNull();
   });
+
+  it('joins a step\'s multiple paragraphs with a space, not run together', () => {
+    const twoParagraphStepDoc = {
+      type: 'doc',
+      content: [{
+        type: 'howTo',
+        content: [
+          { type: 'howToTitle', content: [{ type: 'text', text: 'How to make tea' }] },
+          {
+            type: 'howToStep',
+            content: [
+              { type: 'paragraph', content: [{ type: 'text', text: 'Boil water.' }] },
+              { type: 'paragraph', content: [{ type: 'text', text: 'Let it cool.' }] },
+            ],
+          },
+        ],
+      }],
+    };
+    const data = generateHowToStructuredData({ content: twoParagraphStepDoc.content } as never);
+    expect(data?.step[0].text).toBe('Boil water. Let it cool.');
+  });
 });
