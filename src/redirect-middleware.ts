@@ -75,7 +75,11 @@ export function createBlogRedirectMiddleware(opts: { apiPath: string; ttlMs?: nu
 
   return async function blogRedirectMiddleware(request: NextRequest): Promise<NextResponse | undefined> {
     const path = request.nextUrl.pathname.replace(/\/+$/, '') || '/';
-    if (path.startsWith(opts.apiPath)) return undefined; // never recurse into the manifest
+    // Exact match or a `/`-bounded prefix only — a bare `startsWith` let
+    // `/api/blogging` match an `apiPath` of `/api/blog`, sending an unrelated
+    // route through the manifest lookup below (harmlessly, since it would
+    // simply miss, but on the wrong theory of why).
+    if (path === opts.apiPath || path.startsWith(opts.apiPath + '/')) return undefined; // never recurse into the manifest
     await refresh(request.nextUrl.origin);
     const hit = cache?.map.get(path);
     if (!hit) return undefined;

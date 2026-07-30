@@ -104,4 +104,20 @@ describe('createBlogRedirectMiddleware', () => {
     expect(await mw(req('/api/blog/redirects'))).toBeUndefined();
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it('a sibling path that merely shares a prefix with apiPath is processed normally, while the api path itself is still skipped', async () => {
+    // '/api/blogging'.startsWith('/api/blog') is true with no boundary check —
+    // it must not be mistaken for the manifest route itself.
+    const siblingManifest = { redirects: [{ from: '/api/blogging', to: '/new-blogging-page', statusCode: 301 }] };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(siblingManifest), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const mw = createBlogRedirectMiddleware({ apiPath: '/api/blog' });
+
+    const res = await mw(req('/api/blogging'));
+    expect(res?.status).toBe(301);
+    expect(res?.headers.get('location')).toBe('https://site.test/new-blogging-page');
+
+    expect(await mw(req('/api/blog'))).toBeUndefined();
+    expect(await mw(req('/api/blog/redirects'))).toBeUndefined();
+  });
 });
