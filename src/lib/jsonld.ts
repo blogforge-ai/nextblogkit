@@ -81,6 +81,7 @@ export interface OrganizationNode {
   '@type': 'Organization';
   '@id': string;
   name: string;
+  url: string;
   logo?: string;
 }
 
@@ -97,6 +98,15 @@ export interface OrganizationNode {
  * string, matching `blogNode()` — a caller that has no name to give (the
  * component props path, where `siteName` is optional) still gets the same
  * name `blogNode()` would fall back to for the same install.
+ *
+ * `url` is the site itself, always present — unlike `logo`, it needs no
+ * `absoluteUrl()` guard because `siteUrl` is already the value every caller
+ * derives `@id` from; the spec (name, logo — default OG image — URL) lists it
+ * alongside `logo` as one of this node's three properties. No caller in this
+ * package currently has a settings-sourced default OG image to pass as
+ * `logoUrl` (`BlogListPage`/`BlogPostPage` are client components with no
+ * access to `getSettings()`), so `logo` stays the optional param it already
+ * was rather than gaining a default here.
  */
 export function organizationNode(
   siteName: string,
@@ -108,6 +118,7 @@ export function organizationNode(
     '@type': 'Organization',
     '@id': `${siteUrl}#organization`,
     name: (siteName || '').trim() || DEFAULT_BLOG_NAME,
+    url: siteUrl,
     ...(logo ? { logo } : {}),
   };
 }

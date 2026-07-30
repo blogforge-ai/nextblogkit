@@ -9,6 +9,7 @@ describe('entity graph nodes', () => {
     expect(org['@id']).toBe(`${SITE}#organization`);
     expect(org['@type']).toBe('Organization');
     expect(org.logo).toBe(`${SITE}/logo.png`);
+    expect(org.url).toBe(SITE);
   });
 
   it('Person @id is derived from the slugified name — same author, same node', () => {
