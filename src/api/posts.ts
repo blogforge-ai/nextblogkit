@@ -14,6 +14,7 @@ import { canEditPost } from '../lib/permissions';
 import { recordAudit, toAuditPrincipal } from '../lib/audit';
 import { createRedirect, reclaimUrl } from '../lib/redirects';
 import { pingForSlugs } from '../lib/indexnow';
+import { revalidateBlogPaths } from '../lib/revalidate';
 import { getConfig } from '../lib/config';
 import {
   jsonSuccess,
@@ -145,6 +146,11 @@ export async function POST(request: Request) {
       summary: `Created post "${post.title}"`,
     });
 
+    // Fired for drafts too: revalidating an unlinked path is a harmless
+    // no-op, and gating on status would have to mirror the publish
+    // transition matrix the PUT handler already owns.
+    await revalidateBlogPaths({ type: 'post-created', slug: post.slug, categories: post.categories ?? [] });
+
     return jsonSuccess(post, undefined, 201, warnings);
   } catch (error) {
     console.error('[blogpanel] POST /posts error:', error);
@@ -273,6 +279,13 @@ export async function PUT(request: Request) {
       summary: `Updated post "${post.title}"`,
     });
 
+    await revalidateBlogPaths({
+      type: 'post-updated',
+      oldSlug: existing.slug,
+      newSlug: post.slug,
+      categories: [...new Set([...(existing.categories ?? []), ...(post.categories ?? [])])],
+    });
+
     return jsonSuccess(post, undefined, 200, warnings);
   } catch (error) {
     console.error('[blogpanel] PUT /posts error:', error);
@@ -311,6 +324,14 @@ export async function DELETE(request: Request) {
       resource: { type: 'post', id, label: existing?.title },
       summary: `Deleted post "${existing?.title ?? id}"`,
     });
+
+    if (existing) {
+      await revalidateBlogPaths({
+        type: 'post-deleted',
+        slug: existing.slug,
+        categories: existing.categories ?? [],
+      });
+    }
 
     return jsonSuccess({ deleted: true });
   } catch (error) {
