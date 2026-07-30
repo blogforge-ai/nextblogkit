@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { marked } from 'marked';
+import { Marked } from 'marked';
 import type { Tokens } from 'marked';
 import { codeToHtml } from 'shiki';
 
@@ -36,6 +36,20 @@ export function rewriteDocLinks(markdown: string, knownSlugs: string[]): string 
   });
 }
 
+/**
+ * Highlight a fenced code block, degrading to plain-text highlighting when
+ * shiki doesn't ship a grammar for the requested language (e.g. `env`).
+ * A doc's code fence tag is content, not something we control — an unknown
+ * or misspelled tag must never crash the render.
+ */
+async function highlightCode(text: string, lang: string): Promise<string> {
+  try {
+    return await codeToHtml(text, { lang: lang || 'text', theme: 'github-dark' });
+  } catch {
+    return codeToHtml(text, { lang: 'text', theme: 'github-dark' });
+  }
+}
+
 export async function renderDoc(slug: string): Promise<{ title: string; html: string }> {
   const entries = listDocs();
   const entry = entries.find((d) => d.slug === slug);
@@ -46,16 +60,17 @@ export async function renderDoc(slug: string): Promise<{ title: string; html: st
   const source = readFileSync(path.join(DOCS_DIR, `${slug}.md`), 'utf-8');
   const rewritten = rewriteDocLinks(source, entries.map((d) => d.slug));
 
-  marked.use({
+  // A fresh Marked instance per render — no global singleton to mutate, so
+  // repeated calls never accumulate walkTokens hooks (marked.use() composes
+  // hooks rather than replacing them, so reusing the shared `marked` export
+  // across N renders would leave N stacked hooks doing redundant shiki work).
+  const renderer = new Marked({
     async: true,
     async walkTokens(token) {
       if (token.type === 'code') {
         const t = token as Tokens.Code;
         t.escaped = true;
-        t.text = await codeToHtml(t.text, {
-          lang: t.lang || 'text',
-          theme: 'github-dark',
-        });
+        t.text = await highlightCode(t.text, t.lang || 'text');
       }
     },
     renderer: {
@@ -65,6 +80,6 @@ export async function renderDoc(slug: string): Promise<{ title: string; html: st
     },
   });
 
-  const html = await marked.parse(rewritten);
+  const html = await renderer.parse(rewritten);
   return { title: entry.title, html };
 }

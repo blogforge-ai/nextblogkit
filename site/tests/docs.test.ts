@@ -50,4 +50,13 @@ describe('renderDoc', () => {
   it('throws loudly for an unknown slug — the build must fail, not ship a blank page', async () => {
     await expect(renderDoc('nope')).rejects.toThrow(/nope/);
   });
+
+  it('renders every doc in the docs directory, including unrecognised code-fence languages', async () => {
+    const slugs = listDocs().map((d) => d.slug);
+    expect(slugs.length).toBeGreaterThanOrEqual(6);
+    for (const slug of slugs) {
+      const { html } = await renderDoc(slug);
+      expect(html.length).toBeGreaterThan(0);
+    }
+  });
 });
