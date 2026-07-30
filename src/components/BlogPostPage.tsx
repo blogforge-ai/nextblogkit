@@ -9,6 +9,7 @@ import { absoluteUrl } from '../lib/url';
 import { generateHowToStructuredData } from '../lib/seo';
 import { blogNode, organizationNode, personNode } from '../lib/jsonld';
 import { categoryLabel, type CategoryRef } from '../lib/categories';
+import { coercePostVariant, type PostVariant } from '../lib/types';
 
 export interface BlogPostSlots {
   header?: React.ReactNode;
@@ -16,6 +17,32 @@ export interface BlogPostSlots {
   beforeContent?: React.ReactNode;
   afterContent?: React.ReactNode;
 }
+
+/**
+ * Per-variant overrides of the component's own toggles. Only the properties
+ * a variant actually changes are present; everything else falls through to
+ * the prop's own default. Precedence, enforced where these are consulted
+ * below: explicit prop > preset > component default — which is why
+ * `tocPosition`, `showRelatedPosts` and `showShareButtons` lose their
+ * destructuring defaults below (see the resolution just after the `post`
+ * guard): a destructured default would make "not passed" indistinguishable
+ * from "explicitly passed the default value", and the preset would never get
+ * a chance to apply.
+ */
+const POST_VARIANT_PRESETS: Record<
+  PostVariant,
+  {
+    tocPosition?: 'sidebar' | 'top' | 'none';
+    showRelatedPosts?: boolean;
+    showShareButtons?: boolean;
+    hideCover?: boolean;
+  }
+> = {
+  classic: {},
+  centered: { tocPosition: 'top' },
+  'split-header': {},
+  minimal: { tocPosition: 'none', showRelatedPosts: false, showShareButtons: false, hideCover: true },
+};
 
 interface BlogPostPageProps {
   post: any;
@@ -64,16 +91,18 @@ interface BlogPostPageProps {
   categories?: CategoryRef[];
   className?: string;
   slots?: BlogPostSlots;
+  /** Which of the four admin-selectable post layouts to render. Defaults to `'classic'` — today's rendering, unchanged. */
+  variant?: PostVariant;
 }
 
 export function BlogPostPage({
   post,
   relatedPosts = [],
   showTOC = true,
-  tocPosition = 'sidebar',
+  tocPosition,
   showAuthor = true,
-  showRelatedPosts = true,
-  showShareButtons = true,
+  showRelatedPosts,
+  showShareButtons,
   showReadingProgress = true,
   basePath = '/blog',
   siteUrl = '',
@@ -81,10 +110,22 @@ export function BlogPostPage({
   categories,
   className = '',
   slots,
+  variant,
 }: BlogPostPageProps) {
   if (!post) {
     return <div className="nbp-not-found">Post not found</div>;
   }
+
+  // Precedence: explicit prop > variant preset > component default. Only
+  // possible because `tocPosition`/`showRelatedPosts`/`showShareButtons` above
+  // have no destructuring default — `undefined` here means "the caller didn't
+  // pass it", distinct from a caller explicitly passing the default value.
+  const resolvedVariant = coercePostVariant(variant);
+  const preset = POST_VARIANT_PRESETS[resolvedVariant];
+  const resolvedTocPosition = tocPosition ?? preset.tocPosition ?? 'sidebar';
+  const resolvedShowRelatedPosts = showRelatedPosts ?? preset.showRelatedPosts ?? true;
+  const resolvedShowShareButtons = showShareButtons ?? preset.showShareButtons ?? true;
+  const hideCover = preset.hideCover ?? false;
 
   // Extract headings from HTML for TOC
   const headings: { id: string; text: string; level: number }[] = [];
@@ -120,8 +161,8 @@ export function BlogPostPage({
     const segment = basePath.split('/').filter(Boolean).pop() || 'Blog';
     return segment.charAt(0).toUpperCase() + segment.slice(1);
   })();
-  const hasTOC = showTOC && tocPosition !== 'none' && headings.length > 2;
-  const hasSidebarTOC = hasTOC && tocPosition === 'sidebar';
+  const hasTOC = showTOC && resolvedTocPosition !== 'none' && headings.length > 2;
+  const hasSidebarTOC = hasTOC && resolvedTocPosition === 'sidebar';
   const label = (cat: string) => categoryLabel(cat, categories);
 
   // Built by the shared helper, not inline: `generateStructuredData()` in
@@ -226,6 +267,51 @@ export function BlogPostPage({
   // contentHTML), same "absent -> no script tag" contract as faqLd.
   const howToLd = generateHowToStructuredData(post);
 
+  // Built once and placed by the conditional wrapper below, rather than
+  // duplicated across a split-header/default branch — the `split-header`
+  // variant's only markup delta is the wrapper these two sit inside, not a
+  // second implementation of the header or the cover.
+  const headerBlock = (
+    <header className="nbp-post-header">
+      {post.categories?.length > 0 && (
+        <div className="nbp-post-categories">
+          {post.categories.map((cat: string) => (
+            <a key={cat} href={`${basePath}/category/${cat}`} className="nbp-post-category">
+              {label(cat)}
+            </a>
+          ))}
+        </div>
+      )}
+      <h1 className="nbp-post-title">{post.title}</h1>
+      <div className="nbp-post-meta">
+        {post.author?.avatar && (
+          <img src={post.author.avatar} alt={post.author.name} className="nbp-post-avatar" />
+        )}
+        <span className="nbp-post-author">{post.author?.name}</span>
+        {date && (
+          <>
+            <span className="nbp-post-sep">&middot;</span>
+            <time className="nbp-post-date" dateTime={String(post.publishedAt)}>
+              {date}
+            </time>
+          </>
+        )}
+        <span className="nbp-post-sep">&middot;</span>
+        <span className="nbp-post-reading-time">{post.readingTime} min read</span>
+      </div>
+    </header>
+  );
+
+  const coverBlock = post.coverImage?.url && !hideCover && (
+    <div className="nbp-post-cover">
+      <img
+        src={post.coverImage.url}
+        alt={post.coverImage.alt || post.title}
+        className="nbp-post-cover-img"
+      />
+    </div>
+  );
+
   return (
     <>
       <script
@@ -257,7 +343,9 @@ export function BlogPostPage({
         />
       )}
       {slots?.header}
-      <article className={`nbp-post ${hasSidebarTOC ? 'nbp-post-with-toc' : ''} ${className}`}>
+      <article
+        className={`nbp-post nbp-post--${resolvedVariant} ${hasSidebarTOC ? 'nbp-post-with-toc' : ''} ${className}`}
+      >
         {showReadingProgress && <ReadingProgressBar />}
 
         <BreadcrumbNav
@@ -271,46 +359,19 @@ export function BlogPostPage({
           ]}
         />
 
-        <header className="nbp-post-header">
-          {post.categories?.length > 0 && (
-            <div className="nbp-post-categories">
-              {post.categories.map((cat: string) => (
-                <a key={cat} href={`${basePath}/category/${cat}`} className="nbp-post-category">
-                  {label(cat)}
-                </a>
-              ))}
-            </div>
-          )}
-          <h1 className="nbp-post-title">{post.title}</h1>
-          <div className="nbp-post-meta">
-            {post.author?.avatar && (
-              <img src={post.author.avatar} alt={post.author.name} className="nbp-post-avatar" />
-            )}
-            <span className="nbp-post-author">{post.author?.name}</span>
-            {date && (
-              <>
-                <span className="nbp-post-sep">&middot;</span>
-                <time className="nbp-post-date" dateTime={String(post.publishedAt)}>
-                  {date}
-                </time>
-              </>
-            )}
-            <span className="nbp-post-sep">&middot;</span>
-            <span className="nbp-post-reading-time">{post.readingTime} min read</span>
+        {resolvedVariant === 'split-header' ? (
+          <div className="nbp-post-header-split">
+            {headerBlock}
+            {coverBlock}
           </div>
-        </header>
-
-        {post.coverImage?.url && (
-          <div className="nbp-post-cover">
-            <img
-              src={post.coverImage.url}
-              alt={post.coverImage.alt || post.title}
-              className="nbp-post-cover-img"
-            />
-          </div>
+        ) : (
+          <>
+            {headerBlock}
+            {coverBlock}
+          </>
         )}
 
-        {hasTOC && tocPosition === 'top' && (
+        {hasTOC && resolvedTocPosition === 'top' && (
           <div className="nbp-post-toc-inline">
             <TableOfContentsComponent headings={headings} />
           </div>
@@ -343,7 +404,7 @@ export function BlogPostPage({
           </div>
         )}
 
-        {showShareButtons && (
+        {resolvedShowShareButtons && (
           <ShareButtons url={postUrl} title={post.title} />
         )}
 
@@ -351,7 +412,7 @@ export function BlogPostPage({
           <AuthorCard author={post.author} />
         )}
 
-        {showRelatedPosts && relatedPosts.length > 0 && (
+        {resolvedShowRelatedPosts && relatedPosts.length > 0 && (
           <section className="nbp-related">
             <h2 className="nbp-related-title">Related Posts</h2>
             <div className="nbp-related-grid">

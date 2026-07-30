@@ -353,6 +353,30 @@
   color: var(--nbp-primary-hover);
 }
 
+/* ---- Post variant: centered — narrow single column, Medium-style ---- */
+.nbp-post--centered {
+  max-width: 42rem;
+}
+
+/* ---- Post variant: split-header — title/meta beside the cover ---- */
+.nbp-post-header-split {
+  display: flex;
+  gap: 2rem;
+  align-items: center;
+  margin-bottom: 2rem;
+}
+
+.nbp-post-header-split > * {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+}
+
+/* ---- Post variant: minimal — no cover/TOC/chrome, narrow text column ---- */
+.nbp-post--minimal {
+  max-width: 42rem;
+}
+
 /* Search */
 .nbp-search {
   position: relative;
@@ -877,6 +901,10 @@
 
   .nbp-post-title {
     font-size: 1.75rem;
+  }
+
+  .nbp-post-header-split {
+    flex-direction: column;
   }
 
   .nbp-card-horizontal .nbp-card-link {
