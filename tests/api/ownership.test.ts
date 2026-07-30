@@ -24,6 +24,13 @@ const API_KEY = 'test-api-key-that-is-at-least-32-characters-long';
 const author = (id: string): Principal => ({ kind: 'token', id, name: 'a', role: 'author' });
 const editor: Principal = { kind: 'token', id: 'e1', name: 'e', role: 'editor' };
 
+/**
+ * A team-account (session-cookie) author — Task 3's `user` principal kind.
+ * `canEditPost` must treat this exactly like a token-principal author for
+ * ownership purposes: both carry an `id` and neither has `posts:update:any`.
+ */
+const userAuthor = (id: string): Principal => ({ kind: 'user', id, email: `${id}@example.com`, name: 'A Person', role: 'author' });
+
 function tokenRequest(url: string, token: string, init: RequestInit = {}): Request {
   const headers = new Headers(init.headers);
   headers.set('authorization', `Bearer ${token}`);
@@ -58,6 +65,23 @@ describe('canEditPost', () => {
 
   it('lets the master key edit anything', () => {
     expect(canEditPost({ kind: 'master' }, { ownerId: 't2' })).toBe(true);
+  });
+
+  // A user-kind (team-account) author must be held to exactly the same
+  // ownership rule as a token-kind author — see the comment on `userAuthor`
+  // above. Fix round 1: `canEditPost` used to refuse every `user` principal
+  // outright via `principal.kind !== 'token'`, which meant a team-account
+  // author could never edit even a post they themselves created.
+  it('lets a user-principal author edit a post they own', () => {
+    expect(canEditPost(userAuthor('u1'), { ownerId: 'u1' })).toBe(true);
+  });
+
+  it('refuses a user-principal author a post owned by someone else', () => {
+    expect(canEditPost(userAuthor('u1'), { ownerId: 'u2' })).toBe(false);
+  });
+
+  it('refuses a user-principal author a legacy post with no owner', () => {
+    expect(canEditPost(userAuthor('u1'), {})).toBe(false);
   });
 });
 

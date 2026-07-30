@@ -78,6 +78,18 @@ export function can(principal: Principal, action: Action): boolean {
  * a principal whose role grants that action may edit any post regardless of
  * `ownerId`, checked first here so callers may call this alone.
  *
+ * `principal.kind === 'master'` is the only remaining short-circuit, and it
+ * is unreachable in practice: `can()` grants master `posts:update:any`
+ * unconditionally, so a master principal always returns `true` on the line
+ * above and never reaches this one. It stays only to narrow the type — every
+ * other kind (`token`, and `user` since 1.3.0) carries an `id`, and both are
+ * team members or automation acting as themselves, so both are eligible for
+ * ownership the same way. Refusing `user` here (as an earlier version of
+ * this function did, checking `!== 'token'`) meant a team-account author
+ * could never edit a post they themselves created — the entire point of the
+ * feature — even though `createPost` already stamps `ownerId` from any
+ * principal that carries an `id`, `user` included.
+ *
  * A post with no `ownerId` (every post created before this feature shipped)
  * refuses every author: the permissive reading — no owner means anyone may
  * edit — would let every author edit every pre-1.2.0 post on upgrade day,
@@ -87,6 +99,6 @@ export function can(principal: Principal, action: Action): boolean {
  */
 export function canEditPost(principal: Principal, post: { ownerId?: string }): boolean {
   if (can(principal, 'posts:update:any')) return true;
-  if (principal.kind !== 'token') return false;
+  if (principal.kind === 'master') return false;
   return post.ownerId !== undefined && post.ownerId === principal.id;
 }
