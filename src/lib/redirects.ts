@@ -59,11 +59,14 @@ export async function createRedirect(input: {
   const onward = (await col.findOne({ from: to })) as { to?: string } | null;
   const target = typeof onward?.to === 'string' ? onward.to : to;
 
-  // Both checks above, re-run against the resolved target. Neither can fire
-  // today — the loop deletion removed the only row whose `to` could have been
-  // `from` — but they are what makes the resolution safe to change: a target
-  // that resolves back to `from` is a loop, and the chain rewrite below would
-  // otherwise turn a `target`→`from` row into a row pointing at itself.
+  // Both rules above, re-run against the resolved target — a path neither of
+  // them has seen. Every row this function writes satisfies both already, so
+  // reaching either line means the table holds something this function did not
+  // put there: a row inserted straight into MongoDB, or one left by an older
+  // version. That is exactly when trusting a stored target is dangerous, so
+  // the target gets checked rather than assumed: `target === from` is a loop,
+  // and a `target`→`from` row is one the chain rewrite below would otherwise
+  // turn into a row pointing at itself.
   if (from === target) {
     return {
       ok: false, code: 'SELF_REDIRECT',
