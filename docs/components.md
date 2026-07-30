@@ -71,7 +71,7 @@ Four admin-selectable layouts, chosen site-wide in Settings → Appearance (see 
 | `split-header` | Title and meta run beside the cover image in a header row, content full-width below. The one variant with a real markup delta — a flex wrapper (`nbp-post-header-split`) around the existing header and cover, not a new component |
 | `minimal` | Cover hidden, `tocPosition: 'none'`, related posts and share buttons off |
 
-**Precedence: an explicit prop always wins over the variant's preset, which always wins over the component's own default.** `<BlogPostPage variant="minimal" showShareButtons={true} />` still renders share buttons — the preset only supplies a value for a toggle you didn't pass yourself. `variant` defaults to `'classic'`, which renders byte-identical to pre-1.4.0 output.
+**Precedence: an explicit prop always wins over the variant's preset, which always wins over the component's own default.** `<BlogPostPage variant="minimal" showShareButtons={true} />` still renders share buttons — the preset only supplies a value for a toggle you didn't pass yourself. `variant` defaults to `'classic'`, which renders what pre-1.4.0 rendered — visually identical, and identical in markup but for one additive difference: the wrapper class is now always emitted, so the default article carries `nbp-post--classic`, a class 1.3.0 never produced. Nothing styles it by default; it is there so the variant is readable from the markup.
 
 ```typescript
 interface BlogPostSlots {

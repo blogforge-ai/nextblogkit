@@ -264,6 +264,8 @@ Freshly scaffolded blog pages are ISR (statically rendered, served from the fram
 
 The admin panel and `BlogSearch` always read live data. The crawler routes (`sitemap.xml`, `rss.xml`, `llms.txt`) are cached by CDN headers instead — see [api.md](api.md#crawler-surface).
 
+**`next build` now needs a reachable database.** Static means rendered at build time: the scaffolded listing, category and post pages run their `listPosts()`/`listCategories()`/`getSettings()` reads during `next build`, and `generateStaticParams` queries MongoDB to enumerate the slugs and categories to pre-build. A CI job that builds without a route to `BLOGPANEL_MONGODB_URI` therefore **fails the build**, where before it would have built fine and only failed at request time. Either give the build environment the same database access the running app has (for Atlas, that usually means allow-listing the CI runner's egress IP), or, if the build genuinely cannot reach the database, drop `generateStaticParams` and the `revalidate` export from the affected page to put it back to fully dynamic — the pages that stay dynamic still work, they just query on every view.
+
 ## Audit retention
 
 Every mutation of a post, category, media item, setting or token is recorded to `nbk_audit`; see [api.md](api.md#audit) for what gets written and when. How long those entries are kept is set by one environment variable:
