@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { Marked } from 'marked';
 import type { Tokens } from 'marked';
+import { gfmHeadingId } from 'marked-gfm-heading-id';
 import { codeToHtml } from 'shiki';
 
 /** The repo's docs directory — same-repo means this can never drift. */
@@ -64,7 +65,13 @@ export async function renderDoc(slug: string): Promise<{ title: string; html: st
   // repeated calls never accumulate walkTokens hooks (marked.use() composes
   // hooks rather than replacing them, so reusing the shared `marked` export
   // across N renders would leave N stacked hooks doing redundant shiki work).
-  const renderer = new Marked({
+  //
+  // gfmHeadingId() is passed as its own extension argument, ahead of the
+  // options object below. It only touches renderer.heading and hooks.preprocess,
+  // so it composes cleanly with the renderer.code override and the walkTokens
+  // hook that do the shiki highlighting — marked merges extensions by method
+  // name rather than replacing one extension with another.
+  const renderer = new Marked(gfmHeadingId(), {
     async: true,
     async walkTokens(token) {
       if (token.type === 'code') {

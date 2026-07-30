@@ -59,4 +59,13 @@ describe('renderDoc', () => {
       expect(html.length).toBeGreaterThan(0);
     }
   });
+
+  it('gives headings GitHub-style ids so same-page and cross-page #anchors resolve', async () => {
+    const { html } = await renderDoc('configuration');
+    expect(html).toContain('id="');
+    // "## Environment variables" — a real heading in docs/configuration.md — must get the
+    // exact id GitHub's slugger would assign, since docs/api.md links to configuration.md
+    // headings by that same shape (e.g. configuration.md#getting-the-config-to-the-server).
+    expect(html).toContain('<h2 id="environment-variables">Environment variables</h2>');
+  });
 });
