@@ -224,6 +224,29 @@ describe('init — scaffolded pages are static with path-based pagination', () =
     expect(content).toContain('export const dynamicParams = true');
     expect(content).toContain('generateStaticParams');
   });
+
+  it('reads settings at regeneration time and applies the admin-chosen variant in every scaffolded template', async () => {
+    // These pages regenerate on revalidate/settings-changed, not per view (see
+    // the tests above), so getSettings() here is a regeneration-time read —
+    // an admin's variant choice goes live on the next regeneration.
+    dir = makeProject([]);
+    await runInit(dir);
+
+    for (const parts of [
+      ['blog', 'page.tsx'],
+      ['blog', 'page', '[n]', 'page.tsx'],
+      ['blog', 'category', '[slug]', 'page.tsx'],
+      ['blog', 'category', '[slug]', 'page', '[n]', 'page.tsx'],
+    ]) {
+      const content = read(...parts);
+      expect(content).toContain('getSettings');
+      expect(content).toContain('coerceListingVariant');
+    }
+
+    const postContent = read('blog', '[slug]', 'page.tsx');
+    expect(postContent).toContain('getSettings');
+    expect(postContent).toContain('coercePostVariant');
+  });
 });
 
 describe('init — scaffolded pages emit the JSON-LD entity graph', () => {

@@ -207,7 +207,7 @@ export default function BlogLayout({ children }: { children: React.ReactNode }) 
     {
       path: `${blogDir}/page.tsx`,
       content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'next-blogpanel/components';
-import { listPosts, listCategories, getEnvConfig, webSiteNode, organizationNode } from 'next-blogpanel/lib';
+import { listPosts, listCategories, getSettings, coerceListingVariant, getEnvConfig, webSiteNode, organizationNode } from 'next-blogpanel/lib';
 
 // Regenerate at most every 5 minutes; the admin API revalidates affected
 // pages instantly on every change, so this is only a safety net for edits
@@ -217,7 +217,10 @@ export const revalidate = 300;
 export default async function Blog() {
   const page = 1;
 
-  const [{ posts, total }, categories] = await Promise.all([
+  // getSettings() is read at regeneration time, not per view — the admin's
+  // listingVariant choice takes effect on the next regeneration, which the
+  // settings-changed event triggers instantly.
+  const [{ posts, total }, categories, settings] = await Promise.all([
     listPosts({
       page,
       limit: 10,
@@ -226,9 +229,11 @@ export default async function Blog() {
       sortOrder: 'desc',
     }),
     listCategories(),
+    getSettings(),
   ]);
 
   const totalPages = Math.ceil(total / 10);
+  const listingVariant = coerceListingVariant(settings.listingVariant);
 
   // The site as a schema.org entity, plus the Organization it names as
   // publisher. The WebSite node carries the sitelinks SearchAction pointing at
@@ -267,13 +272,19 @@ export default async function Blog() {
               <p>No posts found.</p>
             </div>
           ) : (
-            <div className="nbp-posts-grid">
-              {posts.map((post) => (
+            <div className={\`nbp-posts-\${listingVariant}\`}>
+              {posts.map((post, index) => (
                 <BlogCard
                   key={String(post._id || post.slug)}
                   post={JSON.parse(JSON.stringify(post))}
                   categories={JSON.parse(JSON.stringify(categories))}
                   basePath="${blogUrl}"
+                  layout={listingVariant === 'list' || listingVariant === 'split' ? 'horizontal' : 'vertical'}
+                  hideImage={
+                    listingVariant === 'minimal' ||
+                    listingVariant === 'timeline' ||
+                    (listingVariant === 'newspaper' && index > 0)
+                  }
                 />
               ))}
             </div>
@@ -305,7 +316,7 @@ export default async function Blog() {
     {
       path: `${blogDir}/page/[n]/page.tsx`,
       content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'next-blogpanel/components';
-import { listPosts, listCategories } from 'next-blogpanel/lib';
+import { listPosts, listCategories, getSettings, coerceListingVariant } from 'next-blogpanel/lib';
 import { notFound, redirect } from 'next/navigation';
 
 // Regenerate at most every 5 minutes; the admin API revalidates affected
@@ -326,13 +337,17 @@ export default async function BlogPage({ params }: { params: Promise<{ n: string
   const page = parseInt(n, 10);
   if (!Number.isInteger(page) || page < 2) redirect('${blogUrl}');
 
-  const [{ posts, total }, categories] = await Promise.all([
+  // getSettings() is read at regeneration time, not per view — see the
+  // listing page's comment for why.
+  const [{ posts, total }, categories, settings] = await Promise.all([
     listPosts({ page, limit: 10, status: 'published', sortBy: 'publishedAt', sortOrder: 'desc' }),
     listCategories(),
+    getSettings(),
   ]);
   if (posts.length === 0) notFound();
 
   const totalPages = Math.ceil(total / 10);
+  const listingVariant = coerceListingVariant(settings.listingVariant);
 
   return (
     <div className="nbp-blog-list">
@@ -342,13 +357,19 @@ export default async function BlogPage({ params }: { params: Promise<{ n: string
 
       <div className="nbp-blog-layout">
         <div className="nbp-blog-main">
-          <div className="nbp-posts-grid">
-            {posts.map((post) => (
+          <div className={\`nbp-posts-\${listingVariant}\`}>
+            {posts.map((post, index) => (
               <BlogCard
                 key={String(post._id || post.slug)}
                 post={JSON.parse(JSON.stringify(post))}
                 categories={JSON.parse(JSON.stringify(categories))}
                 basePath="${blogUrl}"
+                layout={listingVariant === 'list' || listingVariant === 'split' ? 'horizontal' : 'vertical'}
+                hideImage={
+                  listingVariant === 'minimal' ||
+                  listingVariant === 'timeline' ||
+                  (listingVariant === 'newspaper' && index > 0)
+                }
               />
             ))}
           </div>
@@ -377,7 +398,7 @@ export default async function BlogPage({ params }: { params: Promise<{ n: string
     {
       path: `${blogDir}/[slug]/page.tsx`,
       content: `import { AuthorCard, BreadcrumbNav, ShareButtons, ReadingProgressBar, BlogCard } from 'next-blogpanel/components';
-import { getPostBySlug, listPosts, listCategories, categoryLabel, generateMetaTags, resolveRedirect, getEnvConfig, generateStructuredData, articleEntityNodes } from 'next-blogpanel/lib';
+import { getPostBySlug, listPosts, listCategories, categoryLabel, generateMetaTags, resolveRedirect, getEnvConfig, generateStructuredData, articleEntityNodes, getSettings, coercePostVariant } from 'next-blogpanel/lib';
 import { redirect, permanentRedirect } from 'next/navigation';
 import type { Metadata } from 'next';
 
@@ -430,7 +451,30 @@ export default async function BlogPost({ params }: Props) {
   // post.categories holds category SLUGS. categoryLabel() turns each one back
   // into the category's name for display; without the catalogue it falls back
   // to a humanised slug. Drop this and your badges read "ai-search-discovery".
-  const categories = JSON.parse(JSON.stringify(await listCategories()));
+  //
+  // getSettings() is read alongside it rather than as its own serial await —
+  // both are regeneration-time reads (this page only rebuilds on
+  // revalidate/settings-changed, never per view), so there's nothing to gain
+  // by awaiting them one after the other.
+  const [categoriesRaw, settings] = await Promise.all([listCategories(), getSettings()]);
+  const categories = JSON.parse(JSON.stringify(categoriesRaw));
+  const postVariant = coercePostVariant(settings.postVariant);
+  // Mirrors BlogPostPage's POST_VARIANT_PRESETS (src/components/BlogPostPage.tsx),
+  // trimmed to the knobs this hand-written template actually has conditionals
+  // for. The real 'centered' preset also sets tocPosition: 'top' — this
+  // template never renders a table of contents at all, so there is nothing to
+  // reposition; 'centered' gets only the wrapper class below, which is what
+  // lets the CSS narrow the content column.
+  const POST_VARIANT_PRESET: Record<
+    string,
+    { hideCover?: boolean; showShareButtons?: boolean; showRelatedPosts?: boolean }
+  > = {
+    classic: {},
+    centered: {},
+    'split-header': {},
+    minimal: { hideCover: true, showShareButtons: false, showRelatedPosts: false },
+  };
+  const preset = POST_VARIANT_PRESET[postVariant] ?? {};
 
   let relatedPosts: any[] = [];
   if (post.categories?.length) {
@@ -452,6 +496,15 @@ export default async function BlogPost({ params }: Props) {
       })
     : '';
 
+  // What the postVariant preset can honestly change here: whether the cover
+  // renders, whether ShareButtons renders, and whether the related-posts
+  // section renders. The wrapper class below (nbp-post--\${postVariant}) is
+  // what drives every other visual difference (centered's narrow column,
+  // etc.) through CSS alone.
+  const showCover = Boolean(post.coverImage?.url) && !preset.hideCover;
+  const showShareButtons = preset.showShareButtons ?? true;
+  const showRelatedPosts = (preset.showRelatedPosts ?? true) && relatedPosts.length > 0;
+
   // The BlogPosting for this post, plus the Person and Organization nodes its
   // author/publisher properties reference — articleEntityNodes() builds exactly
   // those two, from the same helpers, so the references cannot dangle.
@@ -470,8 +523,43 @@ export default async function BlogPost({ params }: Props) {
       }
     : null;
 
+  // Built once and placed by the split-header conditional below, rather than
+  // duplicated across both branches — mirrors BlogPostPage's own
+  // headerBlock/coverBlock, which exist for the same reason.
+  const headerBlock = (
+    <header className="nbp-post-header">
+      {post.categories?.length > 0 && (
+        <div className="nbp-post-categories">
+          {post.categories.map((cat: string) => (
+            <a key={cat} href={\`${blogUrl}/category/\${cat}\`} className="nbp-post-category">
+              {categoryLabel(cat, categories)}
+            </a>
+          ))}
+        </div>
+      )}
+      <h1 className="nbp-post-title">{post.title}</h1>
+      <div className="nbp-post-meta">
+        <span className="nbp-post-author">{post.author?.name}</span>
+        {date && (
+          <>
+            <span className="nbp-post-sep">&middot;</span>
+            <time className="nbp-post-date">{date}</time>
+          </>
+        )}
+        <span className="nbp-post-sep">&middot;</span>
+        <span className="nbp-post-reading-time">{post.readingTime} min read</span>
+      </div>
+    </header>
+  );
+
+  const coverBlock = showCover && (
+    <div className="nbp-post-cover">
+      <img src={post.coverImage.url} alt={post.coverImage.alt || post.title} />
+    </div>
+  );
+
   return (
-    <article className="nbp-post">
+    <article className={\`nbp-post nbp-post--\${postVariant}\`}>
       {articleGraph && (
         <script
           type="application/ld+json"
@@ -492,34 +580,16 @@ export default async function BlogPost({ params }: Props) {
         ]}
       />
 
-      <header className="nbp-post-header">
-        {post.categories?.length > 0 && (
-          <div className="nbp-post-categories">
-            {post.categories.map((cat: string) => (
-              <a key={cat} href={\`${blogUrl}/category/\${cat}\`} className="nbp-post-category">
-                {categoryLabel(cat, categories)}
-              </a>
-            ))}
-          </div>
-        )}
-        <h1 className="nbp-post-title">{post.title}</h1>
-        <div className="nbp-post-meta">
-          <span className="nbp-post-author">{post.author?.name}</span>
-          {date && (
-            <>
-              <span className="nbp-post-sep">&middot;</span>
-              <time className="nbp-post-date">{date}</time>
-            </>
-          )}
-          <span className="nbp-post-sep">&middot;</span>
-          <span className="nbp-post-reading-time">{post.readingTime} min read</span>
+      {postVariant === 'split-header' ? (
+        <div className="nbp-post-header-split">
+          {headerBlock}
+          {coverBlock}
         </div>
-      </header>
-
-      {post.coverImage?.url && (
-        <div className="nbp-post-cover">
-          <img src={post.coverImage.url} alt={post.coverImage.alt || post.title} />
-        </div>
+      ) : (
+        <>
+          {headerBlock}
+          {coverBlock}
+        </>
       )}
 
       <div
@@ -527,11 +597,13 @@ export default async function BlogPost({ params }: Props) {
         dangerouslySetInnerHTML={{ __html: post.contentHTML || '' }}
       />
 
-      <ShareButtons url={\`${blogUrl}/\${slug}\`} title={post.title} />
+      {showShareButtons && (
+        <ShareButtons url={\`${blogUrl}/\${slug}\`} title={post.title} />
+      )}
 
       {post.author && <AuthorCard author={post.author} />}
 
-      {relatedPosts.length > 0 && (
+      {showRelatedPosts && (
         <section className="nbp-related">
           <h2 className="nbp-related-title">Related Posts</h2>
           <div className="nbp-related-grid">
@@ -549,7 +621,7 @@ export default async function BlogPost({ params }: Props) {
     {
       path: `${blogDir}/category/[slug]/page.tsx`,
       content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'next-blogpanel/components';
-import { listPosts, listCategories } from 'next-blogpanel/lib';
+import { listPosts, listCategories, getSettings, coerceListingVariant } from 'next-blogpanel/lib';
 
 // Regenerate at most every 5 minutes; the admin API revalidates affected
 // pages instantly on every change, so this is only a safety net for edits
@@ -570,7 +642,9 @@ export default async function CategoryPage({ params }: Props) {
   const { slug } = await params;
   const page = 1;
 
-  const [{ posts, total }, categories] = await Promise.all([
+  // getSettings() is read at regeneration time, not per view — see the
+  // listing page's comment for why.
+  const [{ posts, total }, categories, settings] = await Promise.all([
     listPosts({
       page,
       limit: 10,
@@ -580,9 +654,11 @@ export default async function CategoryPage({ params }: Props) {
       sortOrder: 'desc',
     }),
     listCategories(),
+    getSettings(),
   ]);
 
   const totalPages = Math.ceil(total / 10);
+  const listingVariant = coerceListingVariant(settings.listingVariant);
 
   return (
     <div className="nbp-blog-list">
@@ -597,13 +673,19 @@ export default async function CategoryPage({ params }: Props) {
               <p>No posts found in this category.</p>
             </div>
           ) : (
-            <div className="nbp-posts-grid">
-              {posts.map((post) => (
+            <div className={\`nbp-posts-\${listingVariant}\`}>
+              {posts.map((post, index) => (
                 <BlogCard
                   key={String(post._id || post.slug)}
                   post={JSON.parse(JSON.stringify(post))}
                   categories={JSON.parse(JSON.stringify(categories))}
                   basePath="${blogUrl}"
+                  layout={listingVariant === 'list' || listingVariant === 'split' ? 'horizontal' : 'vertical'}
+                  hideImage={
+                    listingVariant === 'minimal' ||
+                    listingVariant === 'timeline' ||
+                    (listingVariant === 'newspaper' && index > 0)
+                  }
                 />
               ))}
             </div>
@@ -636,7 +718,7 @@ export default async function CategoryPage({ params }: Props) {
     {
       path: `${blogDir}/category/[slug]/page/[n]/page.tsx`,
       content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'next-blogpanel/components';
-import { listPosts, listCategories } from 'next-blogpanel/lib';
+import { listPosts, listCategories, getSettings, coerceListingVariant } from 'next-blogpanel/lib';
 import { notFound, redirect } from 'next/navigation';
 
 // Regenerate at most every 5 minutes; the admin API revalidates affected
@@ -656,13 +738,17 @@ export default async function CategoryPageN({ params }: { params: Promise<{ slug
   const page = parseInt(n, 10);
   if (!Number.isInteger(page) || page < 2) redirect(\`${blogUrl}/category/\${slug}\`);
 
-  const [{ posts, total }, categories] = await Promise.all([
+  // getSettings() is read at regeneration time, not per view — see the
+  // listing page's comment for why.
+  const [{ posts, total }, categories, settings] = await Promise.all([
     listPosts({ page, limit: 10, status: 'published', category: slug, sortBy: 'publishedAt', sortOrder: 'desc' }),
     listCategories(),
+    getSettings(),
   ]);
   if (posts.length === 0) notFound();
 
   const totalPages = Math.ceil(total / 10);
+  const listingVariant = coerceListingVariant(settings.listingVariant);
 
   return (
     <div className="nbp-blog-list">
@@ -672,13 +758,19 @@ export default async function CategoryPageN({ params }: { params: Promise<{ slug
 
       <div className="nbp-blog-layout">
         <div className="nbp-blog-main">
-          <div className="nbp-posts-grid">
-            {posts.map((post) => (
+          <div className={\`nbp-posts-\${listingVariant}\`}>
+            {posts.map((post, index) => (
               <BlogCard
                 key={String(post._id || post.slug)}
                 post={JSON.parse(JSON.stringify(post))}
                 categories={JSON.parse(JSON.stringify(categories))}
                 basePath="${blogUrl}"
+                layout={listingVariant === 'list' || listingVariant === 'split' ? 'horizontal' : 'vertical'}
+                hideImage={
+                  listingVariant === 'minimal' ||
+                  listingVariant === 'timeline' ||
+                  (listingVariant === 'newspaper' && index > 0)
+                }
               />
             ))}
           </div>

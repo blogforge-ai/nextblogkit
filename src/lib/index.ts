@@ -8,7 +8,7 @@ export {
   isR2Configured,
   ConfigNotInstalledError,
 } from './config';
-export { getDb, getCollection, ensureIndexes, listPosts, getPostBySlug, getPostById, listCategories, getCategoryBySlug, resolvePostCategories } from './db';
+export { getDb, getCollection, ensureIndexes, listPosts, getPostBySlug, getPostById, listCategories, getCategoryBySlug, resolvePostCategories, getSettings } from './db';
 export {
   resolveCategorySlugs,
   readCategoryField,
@@ -68,5 +68,10 @@ export {
 } from './redirects';
 export type { CreateRedirectResult } from './redirects';
 export { INDEXNOW_ENDPOINT, generateIndexNowKey, pingForSlugs } from './indexnow';
+// coerceListingVariant/coercePostVariant are functions, not types — `export
+// type *` below re-exports every type in ./types (ListingVariant, PostVariant,
+// …) but silently drops these two, which the scaffolded templates and
+// BlogListPage/BlogPostPage all need as real runtime values.
+export { coerceListingVariant, coercePostVariant } from './types';
 
 export type * from './types';
