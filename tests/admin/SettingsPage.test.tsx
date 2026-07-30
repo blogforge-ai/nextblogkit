@@ -17,7 +17,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
 import { render, waitFor, cleanup, screen, fireEvent } from '@testing-library/react';
 import { SettingsPage } from '../../src/admin/SettingsPage';
-import { CreateTokenSchema } from '../../src/lib/types';
+import { CreateTokenSchema, LISTING_VARIANTS, POST_VARIANTS } from '../../src/lib/types';
 import { KNOWN_AI_CRAWLERS } from '../../src/lib/robots';
 
 interface PostedToken {
@@ -172,5 +172,17 @@ describe('SettingsPage — Crawlers & AI section', () => {
     for (const bot of KNOWN_AI_CRAWLERS) {
       expect(screen.getByText(bot.label)).toBeTruthy();
     }
+  });
+});
+
+describe('SettingsPage — Appearance section', () => {
+  it('renders the Appearance section with all thirteen variant tiles', async () => {
+    stubFetch();
+    const { container } = render(<SettingsPage />);
+
+    await waitFor(() => expect(screen.getByText('Appearance')).toBeTruthy());
+    expect(container.querySelectorAll('.nbp-variant-tile')).toHaveLength(
+      LISTING_VARIANTS.length + POST_VARIANTS.length
+    );
   });
 });

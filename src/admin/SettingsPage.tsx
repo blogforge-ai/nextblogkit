@@ -3,6 +3,8 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useAdminApi, getApiBase } from './hooks';
 import { KNOWN_AI_CRAWLERS } from '../lib/robots';
+import { VariantPicker } from './VariantPicker';
+import type { ListingVariant, PostVariant } from '../lib/types';
 
 type TokenRole = 'admin' | 'editor' | 'author';
 
@@ -254,6 +256,36 @@ function ApiTokensSection() {
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+interface AppearanceSectionProps {
+  settings: Record<string, unknown>;
+  update: (key: string, value: unknown) => void;
+}
+
+/**
+ * Task 4 — "Appearance". Binds into the same `settings` object every other
+ * section on this page reads/writes (see `update` below), exactly the way
+ * `CrawlersSection` does, rather than keeping its own state or a separate
+ * save path. `VariantPicker`'s `onChange` patch always carries exactly one
+ * of `listingVariant`/`postVariant` per call, so each key present in it is
+ * threaded through `update` individually.
+ */
+function AppearanceSection({ settings, update }: AppearanceSectionProps) {
+  return (
+    <div className="nbp-settings-section">
+      <h2 className="nbp-section-title">Appearance</h2>
+      <VariantPicker
+        listingVariant={settings.listingVariant as ListingVariant | undefined}
+        postVariant={settings.postVariant as PostVariant | undefined}
+        onChange={(patch) => {
+          for (const [key, value] of Object.entries(patch)) {
+            update(key, value);
+          }
+        }}
+      />
     </div>
   );
 }
@@ -740,6 +772,9 @@ export function SettingsPage() {
           />
         </div>
       </div>
+
+      {/* Appearance */}
+      <AppearanceSection settings={settings} update={update} />
 
       {/* Crawlers & AI */}
       <CrawlersSection settings={settings} update={update} setCrawlerPolicy={setCrawlerPolicy} />

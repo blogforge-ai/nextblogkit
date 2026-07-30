@@ -664,6 +664,118 @@
   font-size: 0.8125rem;
 }
 
+/* Appearance — variant picker (Task 4). Tile styling mirrors
+ * `.nbp-media-card`: a bordered card that highlights on hover/selected
+ * rather than inventing a new selectable-tile language. */
+.nbp-variant-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.nbp-variant-group {
+  border: none;
+  margin: 0;
+  padding: 0;
+}
+
+.nbp-variant-group .nbp-label {
+  display: block;
+  margin-bottom: 0.75rem;
+}
+
+.nbp-variant-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 0.75rem;
+}
+
+.nbp-variant-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  background: var(--nbp-card-bg);
+  border: 2px solid var(--nbp-border);
+  border-radius: var(--nbp-radius);
+  padding: 0.5rem;
+  cursor: pointer;
+  transition: border-color 0.2s var(--nbp-transition), box-shadow 0.2s var(--nbp-transition);
+  font: inherit;
+  color: var(--nbp-text);
+  text-align: left;
+}
+
+.nbp-variant-tile:hover {
+  border-color: var(--nbp-primary);
+}
+
+.nbp-variant-tile.selected {
+  border-color: var(--nbp-primary);
+  box-shadow: 0 0 0 3px var(--nbp-primary-light);
+}
+
+.nbp-vt-thumb {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  height: 72px;
+  padding: 6px;
+  overflow: hidden;
+  background: var(--nbp-bg-secondary);
+  border-radius: calc(var(--nbp-radius) - 2px);
+}
+
+.nbp-vt-thumb.nbp-vt-center {
+  align-items: center;
+}
+
+.nbp-vt-thumb.nbp-vt-center .nbp-vt-bar,
+.nbp-vt-thumb.nbp-vt-center .nbp-vt-img {
+  margin: 0 auto;
+}
+
+.nbp-variant-label {
+  font-size: 0.75rem;
+  color: var(--nbp-text-muted);
+  text-align: center;
+}
+
+.nbp-vt-row {
+  display: flex;
+  gap: 3px;
+  width: 100%;
+}
+
+.nbp-vt-col {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.nbp-vt-bar,
+.nbp-vt-img {
+  display: block;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.nbp-vt-bar {
+  background: var(--nbp-border);
+}
+
+.nbp-vt-img {
+  background: var(--nbp-text-muted);
+}
+
+.nbp-vt-rail {
+  display: block;
+  width: 2px;
+  align-self: stretch;
+  background: var(--nbp-text-muted);
+  flex-shrink: 0;
+}
+
 /* Responsive */
 @media (max-width: 768px) {
   .nbp-editor-layout {
