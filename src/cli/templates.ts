@@ -209,21 +209,19 @@ export default function BlogLayout({ children }: { children: React.ReactNode }) 
       content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'next-blogpanel/components';
 import { listPosts, listCategories, getEnvConfig, webSiteNode, organizationNode } from 'next-blogpanel/lib';
 
-interface Props {
-  searchParams: Promise<{ page?: string; category?: string; q?: string }>;
-}
+// Regenerate at most every 5 minutes; the admin API revalidates affected
+// pages instantly on every change, so this is only a safety net for edits
+// made directly in the database. Tune freely — this file is yours.
+export const revalidate = 300;
 
-export default async function Blog({ searchParams }: Props) {
-  const params = await searchParams;
-  const page = parseInt(params.page || '1', 10);
+export default async function Blog() {
+  const page = 1;
 
   const [{ posts, total }, categories] = await Promise.all([
     listPosts({
       page,
       limit: 10,
       status: 'published',
-      category: params.category || undefined,
-      search: params.q || undefined,
       sortBy: 'publishedAt',
       sortOrder: 'desc',
     }),
@@ -285,8 +283,7 @@ export default async function Blog({ searchParams }: Props) {
             <Pagination
               currentPage={page}
               totalPages={totalPages}
-              basePath="${blogUrl}"
-              category={params.category}
+              pageHref={(p) => (p === 1 ? '${blogUrl}' : \`${blogUrl}/page/\${p}\`)}
             />
           )}
         </div>
@@ -295,7 +292,78 @@ export default async function Blog({ searchParams }: Props) {
           <aside className="nbp-blog-sidebar">
             <CategoryList
               categories={JSON.parse(JSON.stringify(categories))}
-              activeCategory={params.category}
+              basePath="${blogUrl}"
+            />
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}
+`,
+    },
+    {
+      path: `${blogDir}/page/[n]/page.tsx`,
+      content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'next-blogpanel/components';
+import { listPosts, listCategories } from 'next-blogpanel/lib';
+import { notFound, redirect } from 'next/navigation';
+
+// Regenerate at most every 5 minutes; the admin API revalidates affected
+// pages instantly on every change, so this is only a safety net for edits
+// made directly in the database. Tune freely — this file is yours.
+export const revalidate = 300;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  const { total } = await listPosts({ page: 1, limit: 1, status: 'published' });
+  const pages = Math.max(1, Math.ceil(total / 10));
+  // Page 1 lives at the listing route itself, so params start at 2.
+  return Array.from({ length: Math.max(0, pages - 1) }, (_, i) => ({ n: String(i + 2) }));
+}
+
+export default async function BlogPage({ params }: { params: Promise<{ n: string }> }) {
+  const { n } = await params;
+  const page = parseInt(n, 10);
+  if (!Number.isInteger(page) || page < 2) redirect('${blogUrl}');
+
+  const [{ posts, total }, categories] = await Promise.all([
+    listPosts({ page, limit: 10, status: 'published', sortBy: 'publishedAt', sortOrder: 'desc' }),
+    listCategories(),
+  ]);
+  if (posts.length === 0) notFound();
+
+  const totalPages = Math.ceil(total / 10);
+
+  return (
+    <div className="nbp-blog-list">
+      <div className="nbp-blog-header">
+        <BlogSearch apiPath="${apiUrl}" />
+      </div>
+
+      <div className="nbp-blog-layout">
+        <div className="nbp-blog-main">
+          <div className="nbp-posts-grid">
+            {posts.map((post) => (
+              <BlogCard
+                key={String(post._id || post.slug)}
+                post={JSON.parse(JSON.stringify(post))}
+                categories={JSON.parse(JSON.stringify(categories))}
+                basePath="${blogUrl}"
+              />
+            ))}
+          </div>
+
+          <Pagination
+            currentPage={page}
+            totalPages={totalPages}
+            pageHref={(p) => (p === 1 ? '${blogUrl}' : \`${blogUrl}/page/\${p}\`)}
+          />
+        </div>
+
+        {categories.length > 0 && (
+          <aside className="nbp-blog-sidebar">
+            <CategoryList
+              categories={JSON.parse(JSON.stringify(categories))}
               basePath="${blogUrl}"
             />
           </aside>

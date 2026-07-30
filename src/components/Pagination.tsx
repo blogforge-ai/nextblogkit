@@ -4,6 +4,13 @@ interface PaginationProps {
   basePath?: string;
   category?: string;
   className?: string;
+  /**
+   * When present, replaces the query-string href builder for every link —
+   * scaffolded ISR templates pass a path builder (p === 1 ? '/blog' :
+   * `/blog/page/${p}`). When absent, behavior is byte-identical to the
+   * pre-1.4.0 query-string URLs, so existing installs are unaffected.
+   */
+  pageHref?: (page: number) => string;
 }
 
 function buildHref(basePath: string, page: number, category?: string) {
@@ -20,8 +27,11 @@ export function Pagination({
   basePath = '/blog',
   category,
   className = '',
+  pageHref,
 }: PaginationProps) {
   if (totalPages <= 1) return null;
+
+  const href = (page: number) => (pageHref ? pageHref(page) : buildHref(basePath, page, category));
 
   const pages: (number | string)[] = [];
   const maxVisible = 5;
@@ -42,7 +52,7 @@ export function Pagination({
   return (
     <nav className={`nbp-pagination ${className}`}>
       {currentPage > 1 ? (
-        <a href={buildHref(basePath, currentPage - 1, category)} className="nbp-pagination-btn">
+        <a href={href(currentPage - 1)} className="nbp-pagination-btn">
           Previous
         </a>
       ) : (
@@ -62,7 +72,7 @@ export function Pagination({
           ) : (
             <a
               key={page}
-              href={buildHref(basePath, page, category)}
+              href={href(page)}
               className="nbp-pagination-page"
             >
               {page}
@@ -72,7 +82,7 @@ export function Pagination({
       </div>
 
       {currentPage < totalPages ? (
-        <a href={buildHref(basePath, currentPage + 1, category)} className="nbp-pagination-btn">
+        <a href={href(currentPage + 1)} className="nbp-pagination-btn">
           Next
         </a>
       ) : (

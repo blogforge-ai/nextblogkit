@@ -170,6 +170,35 @@ describe('init — scaffolds middleware.ts at the project root', () => {
   });
 });
 
+describe('init — scaffolded pages are static with path-based pagination', () => {
+  let dir: string;
+
+  afterEach(() => {
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const read = (...parts: string[]) => fs.readFileSync(path.join(dir, 'app', ...parts), 'utf-8');
+
+  it('the listing page is ISR and reads no query strings', async () => {
+    dir = makeProject([]);
+    await runInit(dir);
+    const content = read('blog', 'page.tsx');
+    expect(content).toContain('export const revalidate = 300');
+    expect(content).not.toContain('searchParams');
+  });
+
+  it('scaffolds the paginated listing route with build-time params and a page-1 redirect guard', async () => {
+    dir = makeProject([]);
+    await runInit(dir);
+    const content = read('blog', 'page', '[n]', 'page.tsx');
+    expect(content).toContain('export const revalidate = 300');
+    expect(content).toContain('export const dynamicParams = true');
+    expect(content).toContain('generateStaticParams');
+    expect(content).toContain("redirect('/blog')");
+    expect(content).toContain('pageHref');
+  });
+});
+
 describe('init — scaffolded pages emit the JSON-LD entity graph', () => {
   let dir: string;
 
