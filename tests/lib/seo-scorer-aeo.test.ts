@@ -55,4 +55,21 @@ describe('AEO checks', () => {
     const stale = base({ updatedAt: new Date(Date.now() - 400 * 86400_000) });
     expect(byId(stale, 'aeo-freshness')?.status).toBe('warn');
   });
+
+  it('aeo-freshness handles a JSON-round-tripped post (updatedAt as an ISO string) rather than throwing', () => {
+    const jsonPost = base({ updatedAt: new Date().toISOString() });
+    expect(() => byId(jsonPost, 'aeo-freshness')).not.toThrow();
+    expect(byId(jsonPost, 'aeo-freshness')?.status).toBe('pass');
+
+    const staleJsonPost = base({ updatedAt: new Date(Date.now() - 400 * 86400_000).toISOString() });
+    expect(byId(staleJsonPost, 'aeo-freshness')?.status).toBe('warn');
+  });
+
+  it('aeo-freshness warns rather than throws on an unparseable updatedAt', () => {
+    const garbage = base({ updatedAt: 'not-a-date' });
+    expect(() => byId(garbage, 'aeo-freshness')).not.toThrow();
+    const result = byId(garbage, 'aeo-freshness');
+    expect(result?.status).toBe('warn');
+    expect(result?.message).toMatch(/unknown|no readable/i);
+  });
 });

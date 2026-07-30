@@ -270,12 +270,24 @@ export function calculateSEOScore(post: BlogPost): SEOScore {
     checks.push(check('aeo-llms-visible', 'warn', 'will appear once published'));
   }
 
-  // 24. Freshness — AI engines favor recently-updated sources
-  const daysSinceUpdate = (Date.now() - post.updatedAt.getTime()) / 86_400_000;
-  if (daysSinceUpdate <= 365) {
-    checks.push(check('aeo-freshness', 'pass', 'Post was updated within the last 12 months'));
+  // 24. Freshness — AI engines favor recently-updated sources.
+  //
+  // `post.updatedAt` is typed as `Date`, but a post that has been round-tripped
+  // through JSON (an API response re-fed into this scorer, a client component
+  // holding a fetched post) has it as a string — `.getTime()` on a string threw
+  // in 1.3.0 where 1.2.0's scorer never touched `updatedAt` at all. `new
+  // Date(post.updatedAt as never)` accepts either shape; `isNaN(...getTime())`
+  // is what catches a string that isn't a valid date rather than throwing.
+  const updated = new Date(post.updatedAt as never);
+  if (isNaN(updated.getTime())) {
+    checks.push(check('aeo-freshness', 'warn', 'Post has an unknown or unreadable update date — cannot confirm freshness'));
   } else {
-    checks.push(check('aeo-freshness', 'warn', 'Post has not been updated in over a year — refresh it to stay citable'));
+    const daysSinceUpdate = (Date.now() - updated.getTime()) / 86_400_000;
+    if (daysSinceUpdate <= 365) {
+      checks.push(check('aeo-freshness', 'pass', 'Post was updated within the last 12 months'));
+    } else {
+      checks.push(check('aeo-freshness', 'warn', 'Post has not been updated in over a year — refresh it to stay citable'));
+    }
   }
 
   // Calculate overall score
