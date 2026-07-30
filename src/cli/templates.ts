@@ -381,6 +381,17 @@ import { getPostBySlug, listPosts, listCategories, categoryLabel, generateMetaTa
 import { redirect, permanentRedirect } from 'next/navigation';
 import type { Metadata } from 'next';
 
+// Regenerate at most every 5 minutes; the admin API revalidates affected
+// pages instantly on every change, so this is only a safety net for edits
+// made directly in the database. Tune freely — this file is yours.
+export const revalidate = 300;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  const { posts } = await listPosts({ status: 'published', page: 1, limit: 10000 });
+  return posts.map((post) => ({ slug: post.slug }));
+}
+
 interface Props {
   params: Promise<{ slug: string }>;
 }
@@ -540,15 +551,24 @@ export default async function BlogPost({ params }: Props) {
       content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'next-blogpanel/components';
 import { listPosts, listCategories } from 'next-blogpanel/lib';
 
-interface Props {
-  params: Promise<{ slug: string }>;
-  searchParams: Promise<{ page?: string }>;
+// Regenerate at most every 5 minutes; the admin API revalidates affected
+// pages instantly on every change, so this is only a safety net for edits
+// made directly in the database. Tune freely — this file is yours.
+export const revalidate = 300;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  const categories = await listCategories();
+  return categories.map((c) => ({ slug: c.slug }));
 }
 
-export default async function CategoryPage({ params, searchParams }: Props) {
+interface Props {
+  params: Promise<{ slug: string }>;
+}
+
+export default async function CategoryPage({ params }: Props) {
   const { slug } = await params;
-  const sp = await searchParams;
-  const page = parseInt(sp.page || '1', 10);
+  const page = 1;
 
   const [{ posts, total }, categories] = await Promise.all([
     listPosts({
@@ -593,10 +613,81 @@ export default async function CategoryPage({ params, searchParams }: Props) {
             <Pagination
               currentPage={page}
               totalPages={totalPages}
-              basePath="${blogUrl}"
-              category={slug}
+              pageHref={(p) => (p === 1 ? \`${blogUrl}/category/\${slug}\` : \`${blogUrl}/category/\${slug}/page/\${p}\`)}
             />
           )}
+        </div>
+
+        {categories.length > 0 && (
+          <aside className="nbp-blog-sidebar">
+            <CategoryList
+              categories={JSON.parse(JSON.stringify(categories))}
+              activeCategory={slug}
+              basePath="${blogUrl}"
+            />
+          </aside>
+        )}
+      </div>
+    </div>
+  );
+}
+`,
+    },
+    {
+      path: `${blogDir}/category/[slug]/page/[n]/page.tsx`,
+      content: `import { BlogCard, BlogSearch, Pagination, CategoryList } from 'next-blogpanel/components';
+import { listPosts, listCategories } from 'next-blogpanel/lib';
+import { notFound, redirect } from 'next/navigation';
+
+// Regenerate at most every 5 minutes; the admin API revalidates affected
+// pages instantly on every change, so this is only a safety net for edits
+// made directly in the database. Tune freely — this file is yours.
+export const revalidate = 300;
+export const dynamicParams = true;
+
+export async function generateStaticParams() {
+  // Pagination depth per category isn't knowable cheaply at build time;
+  // dynamicParams renders these on first request and caches them.
+  return [];
+}
+
+export default async function CategoryPageN({ params }: { params: Promise<{ slug: string; n: string }> }) {
+  const { slug, n } = await params;
+  const page = parseInt(n, 10);
+  if (!Number.isInteger(page) || page < 2) redirect(\`${blogUrl}/category/\${slug}\`);
+
+  const [{ posts, total }, categories] = await Promise.all([
+    listPosts({ page, limit: 10, status: 'published', category: slug, sortBy: 'publishedAt', sortOrder: 'desc' }),
+    listCategories(),
+  ]);
+  if (posts.length === 0) notFound();
+
+  const totalPages = Math.ceil(total / 10);
+
+  return (
+    <div className="nbp-blog-list">
+      <div className="nbp-blog-header">
+        <BlogSearch apiPath="${apiUrl}" />
+      </div>
+
+      <div className="nbp-blog-layout">
+        <div className="nbp-blog-main">
+          <div className="nbp-posts-grid">
+            {posts.map((post) => (
+              <BlogCard
+                key={String(post._id || post.slug)}
+                post={JSON.parse(JSON.stringify(post))}
+                categories={JSON.parse(JSON.stringify(categories))}
+                basePath="${blogUrl}"
+              />
+            ))}
+          </div>
+
+          <Pagination
+            currentPage={page}
+            totalPages={totalPages}
+            pageHref={(p) => (p === 1 ? \`${blogUrl}/category/\${slug}\` : \`${blogUrl}/category/\${slug}/page/\${p}\`)}
+          />
         </div>
 
         {categories.length > 0 && (

@@ -197,6 +197,33 @@ describe('init — scaffolded pages are static with path-based pagination', () =
     expect(content).toContain("redirect('/blog')");
     expect(content).toContain('pageHref');
   });
+
+  it('the category page is ISR with build-time params and no query strings', async () => {
+    dir = makeProject([]);
+    await runInit(dir);
+    const content = read('blog', 'category', '[slug]', 'page.tsx');
+    expect(content).toContain('export const revalidate = 300');
+    expect(content).toContain('generateStaticParams');
+    expect(content).not.toContain('searchParams');
+  });
+
+  it('scaffolds the category pagination route rendering on demand', async () => {
+    dir = makeProject([]);
+    await runInit(dir);
+    const content = read('blog', 'category', '[slug]', 'page', '[n]', 'page.tsx');
+    expect(content).toContain('export const dynamicParams = true');
+    expect(content).toContain('notFound()');
+    expect(content).toContain('pageHref');
+  });
+
+  it('the post page pre-builds published slugs', async () => {
+    dir = makeProject([]);
+    await runInit(dir);
+    const content = read('blog', '[slug]', 'page.tsx');
+    expect(content).toContain('export const revalidate = 300');
+    expect(content).toContain('export const dynamicParams = true');
+    expect(content).toContain('generateStaticParams');
+  });
 });
 
 describe('init — scaffolded pages emit the JSON-LD entity graph', () => {
