@@ -27,4 +27,41 @@ describe('VariantPicker', () => {
     fireEvent.click(container.querySelector('[data-variant="centered"]')!);
     expect(onChange).toHaveBeenCalledWith({ postVariant: 'centered' });
   });
+
+  /**
+   * `minimal` is the one variant name both groups share, so an unqualified
+   * `[data-variant="minimal"]` selector always finds the LISTING tile — the
+   * post one is second in the DOM and every query above would silently skip
+   * it. These two scope by the enclosing `<fieldset class="nbp-variant-group">`
+   * instead, which is the only thing that tells the two tiles apart.
+   */
+  const groups = (container: HTMLElement) => {
+    const [listing, post] = Array.from(container.querySelectorAll('.nbp-variant-group')) as HTMLElement[];
+    return { listing, post };
+  };
+
+  it('renders a minimal tile in each group, not one shared between them', () => {
+    const { container } = render(<VariantPicker onChange={() => {}} />);
+    const { listing, post } = groups(container);
+    const listingMinimal = listing.querySelector('.nbp-variant-tile[data-variant="minimal"]');
+    const postMinimal = post.querySelector('.nbp-variant-tile[data-variant="minimal"]');
+    expect(listingMinimal).not.toBeNull();
+    expect(postMinimal).not.toBeNull();
+    expect(listingMinimal).not.toBe(postMinimal);
+  });
+
+  it('clicking the POST group minimal tile patches postVariant, not listingVariant', () => {
+    const onChange = vi.fn();
+    const { container } = render(<VariantPicker onChange={onChange} />);
+    fireEvent.click(groups(container).post.querySelector('[data-variant="minimal"]')!);
+    expect(onChange).toHaveBeenCalledWith({ postVariant: 'minimal' });
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks the post group minimal tile selected without touching the listing group', () => {
+    const { container } = render(<VariantPicker postVariant="minimal" onChange={() => {}} />);
+    const { listing, post } = groups(container);
+    expect(post.querySelector('[data-variant="minimal"]')!.className).toContain('selected');
+    expect(listing.querySelector('[data-variant="minimal"]')!.className).not.toContain('selected');
+  });
 });

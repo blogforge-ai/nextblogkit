@@ -185,4 +185,75 @@ describe('SettingsPage — Appearance section', () => {
       LISTING_VARIANTS.length + POST_VARIANTS.length
     );
   });
+
+  /**
+   * Counting tiles proves they render; it proves nothing about the choice
+   * surviving the trip to the API. `AppearanceSection` folds the picker's
+   * patch into the shared settings object one key at a time, and the whole
+   * variants feature rests on both keys arriving in the save body — a loop
+   * that dropped a key, or wrote it under the wrong name, would still render
+   * thirteen tiles and still let both tests above pass.
+   *
+   * Same fetch-stub shape as the token tests above: the stub is the API, and
+   * what it records is exactly what `PUT /settings` would have received.
+   */
+  function stubSettingsFetch(saved: Record<string, unknown>[]): Record<string, unknown>[] {
+    global.fetch = vi.fn(async (url: unknown, opts: RequestInit = {}) => {
+      const href = String(url);
+      if (href.includes('/settings') && opts.method === 'PUT') {
+        const body = JSON.parse(String(opts.body)) as Record<string, unknown>;
+        saved.push(body);
+        return { json: async () => ({ success: true, data: body }) } as Response;
+      }
+      if (href.includes('/settings')) {
+        return { json: async () => ({ success: true, data: { postsPerPage: 10 } }) } as Response;
+      }
+      return { json: async () => ({ success: true, data: [] }) } as Response;
+    }) as unknown as typeof fetch;
+    return saved;
+  }
+
+  /** The two `<fieldset>`s the picker renders — `minimal` exists in both, so an unscoped query is ambiguous. */
+  const variantGroups = (container: HTMLElement) => {
+    const [listing, post] = Array.from(container.querySelectorAll('.nbp-variant-group')) as HTMLElement[];
+    return { listing, post };
+  };
+
+  it('round-trips both variant choices through Save Settings', async () => {
+    const saved = stubSettingsFetch([]);
+    const { container } = render(<SettingsPage />);
+
+    await waitFor(() => expect(screen.getByText('Appearance')).toBeTruthy());
+
+    const { listing, post } = variantGroups(container);
+    fireEvent.click(listing.querySelector('[data-variant="timeline"]')!);
+    fireEvent.click(post.querySelector('[data-variant="split-header"]')!);
+
+    fireEvent.click(screen.getByText('Save Settings'));
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0].listingVariant).toBe('timeline');
+    expect(saved[0].postVariant).toBe('split-header');
+    // The rest of the settings document rides along untouched — the picker
+    // writes into the same object every other section saves.
+    expect(saved[0].postsPerPage).toBe(10);
+  });
+
+  it('a second click in a group replaces that choice and leaves the other one alone', async () => {
+    const saved = stubSettingsFetch([]);
+    const { container } = render(<SettingsPage />);
+
+    await waitFor(() => expect(screen.getByText('Appearance')).toBeTruthy());
+
+    const { listing, post } = variantGroups(container);
+    fireEvent.click(listing.querySelector('[data-variant="timeline"]')!);
+    fireEvent.click(post.querySelector('[data-variant="minimal"]')!);
+    fireEvent.click(listing.querySelector('[data-variant="mosaic"]')!);
+
+    fireEvent.click(screen.getByText('Save Settings'));
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0].listingVariant).toBe('mosaic');
+    expect(saved[0].postVariant).toBe('minimal');
+  });
 });
