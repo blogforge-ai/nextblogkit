@@ -234,7 +234,18 @@ export async function PUT(request: Request) {
         source: 'slug-change',
         createdBy,
       });
-      if (!result.ok) console.warn(`[blogpanel] auto-redirect not created: ${result.message}`);
+      if (!result.ok) {
+        console.warn(`[blogpanel] auto-redirect not created: ${result.message}`);
+      } else {
+        // Attribution the spec's risk table promises: an admin auditing who
+        // moved a URL must see this, not just the manual POST /redirects path.
+        await recordAudit({
+          principal: toAuditPrincipal(auth.principal),
+          action: 'redirects:write',
+          resource: { type: 'redirect', id: String(result.redirect._id) },
+          summary: `Auto-created redirect ${existing.slug} → ${post.slug} (slug change on "${post.title}")`,
+        });
+      }
     }
 
     // IndexNow: best-effort, fire-and-forget ping for whichever URL(s) a

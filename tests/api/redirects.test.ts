@@ -66,6 +66,16 @@ describe('redirects API', () => {
     expect(redirect.createdAt).toBeTruthy();
   });
 
+  it('the authed full-record GET is never cached; the public manifest keeps its 60s cache', async () => {
+    await POST(authedRequest('POST', { from: '/old-page', to: '/new-page' }));
+
+    const authed = await GET(authedRequest('GET'));
+    expect(authed.headers.get('Cache-Control')).toBe('no-store');
+
+    const publicRes = await GET(new Request('http://test/api/blog/redirects'));
+    expect(publicRes.headers.get('Cache-Control')).toBe('public, max-age=60, s-maxage=60');
+  });
+
   it('GET refuses an invalid Bearer key rather than silently degrading to the public manifest', async () => {
     const res = await GET(authedRequest('GET', undefined, '', 'not-a-real-key'));
     expect(res.status).toBe(403);
@@ -78,6 +88,23 @@ describe('redirects API', () => {
     const redirect = await (await getCollection('nbk_redirects')).findOne({ from: '/blog/before' });
     expect(redirect?.to).toBe('/blog/after');
     expect(redirect?.source).toBe('slug-change');
+  });
+
+  it('changing a published post slug audits the auto-created redirect, with attribution', async () => {
+    const created = await postPost(authedRequest('POST', { title: 'Move me too', slug: 'before-2', content: [], contentHTML: '', status: 'published' }));
+    const { data } = await created.json();
+    await putPost(authedRequest('PUT', { slug: 'after-2' }, `?id=${data._id}`));
+
+    const redirect = await (await getCollection('nbk_redirects')).findOne({ from: '/blog/before-2' });
+    const audit = await (await getCollection('nbk_audit')).findOne({
+      action: 'redirects:write',
+      'resource.id': String(redirect!._id),
+    });
+    expect(audit).toBeTruthy();
+    expect(audit!.resource.type).toBe('redirect');
+    expect(audit!.summary).toContain('before-2');
+    expect(audit!.summary).toContain('after-2');
+    expect(audit!.principal).toBeTruthy();
   });
 
   it('publishing a draft reclaims its URL from a redirect created while it was a draft', async () => {

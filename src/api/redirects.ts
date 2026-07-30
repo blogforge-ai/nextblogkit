@@ -25,7 +25,12 @@ export async function GET(request: Request) {
     if (request.headers.get('authorization')) {
       const auth = await requireAuth(request);
       if (!auth.ok) return auth.response;
-      return jsonSuccess(await listRedirects());
+      // Unlike the public manifest below, this carries `_id`/`createdBy` for
+      // the admin table and must never be served stale from a shared cache —
+      // deleting a redirect here should not still show it to the admin panel.
+      const res = jsonSuccess(await listRedirects());
+      res.headers.set('Cache-Control', 'no-store');
+      return res;
     }
 
     const redirects = await listRedirects();
