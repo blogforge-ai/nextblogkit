@@ -84,12 +84,7 @@
 .nbp-posts-mosaic .nbp-card:nth-child(6n + 4) { grid-column: span 2; }
 .nbp-posts-mosaic .nbp-card-image { position: absolute; inset: 0; }
 .nbp-posts-mosaic .nbp-card-image img { width: 100%; height: 100%; object-fit: cover; }
-/* Solid `--nbp-bg`, not `color-mix(in srgb, var(--nbp-bg) 85%, transparent)`:
- * this codebase has no existing `color-mix` usage, and `--nbp-bg` is a plain
- * hex value, not channel components, so it cannot be fed into `rgba()`
- * without hardcoding RGB numbers. A solid token-only background keeps the
- * "no hardcoded colors" rule intact. */
-.nbp-posts-mosaic .nbp-card-content { position: absolute; inset: auto 0 0 0; padding: 0.75rem 1rem; background: var(--nbp-bg); }
+.nbp-posts-mosaic .nbp-card-content { position: absolute; inset: auto 0 0 0; padding: 0.75rem 1rem; background: color-mix(in srgb, var(--nbp-bg) 85%, transparent); }
 .nbp-posts-mosaic .nbp-card-excerpt, .nbp-posts-mosaic .nbp-card-meta { display: none; }
 
 /* ---- Variant: timeline — dated entries on a vertical rail ---- */
