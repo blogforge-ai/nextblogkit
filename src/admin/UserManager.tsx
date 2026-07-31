@@ -73,6 +73,7 @@ export function UserManager() {
   const [updatingRole, setUpdatingRole] = useState<string | null>(null);
   const [togglingActive, setTogglingActive] = useState<string | null>(null);
   const [resettingPassword, setResettingPassword] = useState<string | null>(null);
+  const [resyncingBylines, setResyncingBylines] = useState<string | null>(null);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -172,6 +173,40 @@ export function UserManager() {
       setError(err.message || 'Failed to reset password');
     } finally {
       setResettingPassword(null);
+    }
+  };
+
+  /**
+   * `POST ?action=resync-bylines` (`src/api/users.ts`) re-takes the byline
+   * snapshot `createPost` took of this account's profile at write time, on
+   * every post it owns. That snapshot goes stale the moment the account's
+   * name/avatar/bio/url changes since — this is what un-stales it, and it
+   * rewrites history: posts that already published under the old byline get
+   * silently overwritten with the current one. The confirm() says so.
+   *
+   * The response's `updated` count is surfaced through the same `nbp-error`
+   * notice `error` already renders — this file has no separate
+   * success/notice area, and the task is a one-shot admin action, not
+   * something that needs its own UI to report on.
+   */
+  const handleResyncBylines = async (user: UserItem) => {
+    if (
+      !confirm(
+        `Resync ${user.email}'s byline on every post they've written? This overwrites the name/avatar/bio/url ` +
+          `stored on those posts — including already-published ones — with ${user.email}'s current profile.`
+      )
+    )
+      return;
+    setResyncingBylines(user._id);
+    setError('');
+    try {
+      const res = await api.post(`/users?action=resync-bylines&id=${user._id}`);
+      const count = res.data.updated;
+      setError(`Resynced ${count} post${count === 1 ? '' : 's'} to ${user.email}'s current byline.`);
+    } catch (err: any) {
+      setError(err.message || 'Failed to resync bylines');
+    } finally {
+      setResyncingBylines(null);
     }
   };
 
@@ -321,6 +356,13 @@ export function UserManager() {
                       className="nbp-btn nbp-btn-sm"
                     >
                       {resettingPassword === u._id ? 'Resetting...' : 'Reset password'}
+                    </button>
+                    <button
+                      onClick={() => handleResyncBylines(u)}
+                      disabled={resyncingBylines === u._id}
+                      className="nbp-btn nbp-btn-sm"
+                    >
+                      {resyncingBylines === u._id ? 'Resyncing...' : 'Resync bylines'}
                     </button>
                   </div>
                 </td>

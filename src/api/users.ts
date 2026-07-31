@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import { createUser, getUserById, listUsers, updateUser, setUserPassword, countActiveAdmins } from '../lib/users';
 import { revokeAllSessionsForUser } from '../lib/sessions';
+import { getCollection } from '../lib/db';
 import { CreateUserSchema, UpdateUserSchema } from '../lib/types';
 import { MIN_PASSWORD_LENGTH } from '../lib/passwords';
 import { jsonSuccess, jsonError, requireAuth, requirePermission, requireSameOrigin, getSearchParams } from './middleware';
 import { recordAudit, toAuditPrincipal } from '../lib/audit';
+import { revalidateBlogPaths } from '../lib/revalidate';
 import type { Principal } from '../lib/permissions';
+import type { Author, BlogPost } from '../lib/types';
 
 /**
  * Team-account management (1.3.0) — who else can sign in, and as what role.
@@ -155,6 +158,78 @@ export async function POST(request: Request) {
       });
 
       return jsonSuccess({ reset: true });
+    }
+
+    /**
+     * `createPost` (`../lib/db`) snapshots a signed-in author's profile into
+     * `post.author` at creation time — see the comment on `userAuthor` there.
+     * A snapshot, by construction, goes stale the moment the account it was
+     * taken from changes its name, avatar, bio or url: nothing re-reads it,
+     * so every post that account ever wrote keeps showing the byline as it
+     * looked on the day it was written. This is the admin action that
+     * re-takes the snapshot on demand for every post `ownerId` attributes to
+     * this account.
+     */
+    if (action === 'resync-bylines') {
+      if (!id) return jsonError('VALIDATION_ERROR', 'id is required');
+      const target = await getUserById(id);
+      if (!target) return jsonError('NOT_FOUND', 'User not found', 404);
+
+      // Same construction as `userAuthor` in `createPost` — deliberately not
+      // shared code, the same way `reset-password` above builds its own
+      // password update rather than importing a helper from the create path.
+      const newAuthor: Author = {
+        name: target.name,
+        ...(target.avatar ? { avatar: target.avatar } : {}),
+        ...(target.bio ? { bio: target.bio } : {}),
+        ...(target.url ? { url: target.url } : {}),
+      };
+
+      // Fixed key order and explicit `?? null` for every field, so two
+      // author objects compare equal exactly when their four values do —
+      // never differently merely because one has a key the other omits (a
+      // legacy snapshot missing `bio`, say) or because the keys were written
+      // in a different order. This is the entire equality check: build both
+      // objects into text that varies only with content, then compare text.
+      const authorKey = (a: Author | undefined) =>
+        JSON.stringify({
+          name: a?.name ?? null,
+          avatar: a?.avatar ?? null,
+          bio: a?.bio ?? null,
+          url: a?.url ?? null,
+        });
+      const newAuthorKey = authorKey(newAuthor);
+
+      const posts = await getCollection('nbk_posts');
+      const owned = (await posts.find({ ownerId: id }).toArray()) as unknown as BlogPost[];
+
+      // Counts posts this loop actually rewrote, not posts `ownerId` matched
+      // — an admin who resyncs twice in a row is owed "0 updated" the second
+      // time, not the same count both times regardless of whether anything
+      // needed changing.
+      let updated = 0;
+      for (const post of owned) {
+        if (authorKey(post.author) === newAuthorKey) continue;
+        await posts.updateOne({ _id: post._id }, { $set: { author: newAuthor } });
+        updated++;
+      }
+
+      await recordAudit({
+        principal: toAuditPrincipal(auth.principal),
+        action: 'users:write',
+        resource: { type: 'user', id, label: target.email },
+        summary: `Resynced bylines for ${target.email} (${updated} post${updated === 1 ? '' : 's'} updated)`,
+      });
+
+      // Best-effort, same as every other mutation that touches published
+      // content (see `revalidateBlogPaths`'s own module comment) — a failed
+      // revalidation must not fail a resync that has already committed to
+      // the database. Bylines show on both the listing pages and the post
+      // pages themselves, so this is the same blanket sweep `settings-changed`
+      // already does for the same reason, rather than one event per post.
+      await revalidateBlogPaths({ type: 'settings-changed' });
+
+      return jsonSuccess({ updated });
     }
 
     if (action) {
