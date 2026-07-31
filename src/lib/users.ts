@@ -213,7 +213,16 @@ export async function countActiveAdmins(): Promise<number> {
  * Best-effort in the same sense as `resolveSession`'s `lastSeenAt` refresh
  * (`./sessions.ts`): a malformed id or a matchless `_id` is not an error
  * worth failing the login response over, so this returns `void` rather than
- * a result the caller has to check.
+ * a result the caller has to check. That same reasoning covers the write
+ * itself, not just the id parse — `auth.ts`'s `login` calls this *after*
+ * `createSession` has already committed, so a transient `updateOne` failure
+ * here (a network blip, a replica election, a write timeout) must not reject
+ * out into `login` and turn an otherwise-successful sign-in into a 500 that
+ * orphans the session row already written. The caller asked "did the
+ * account authenticate", not "did the bookkeeping write succeed", so the
+ * write is wrapped and swallowed exactly like `resolveSession`'s refresh:
+ * logged with a `[blogpanel]` warning, `lastLoginAt` simply stays whatever
+ * it was, and the next successful login gets another chance to stamp it.
  */
 export async function touchLastLogin(id: string): Promise<void> {
   const col = await getCollection('nbk_users');
@@ -223,5 +232,9 @@ export async function touchLastLogin(id: string): Promise<void> {
   } catch {
     return;
   }
-  await col.updateOne({ _id: objectId }, { $set: { lastLoginAt: new Date() } });
+  try {
+    await col.updateOne({ _id: objectId }, { $set: { lastLoginAt: new Date() } });
+  } catch (error) {
+    console.warn('[blogpanel] touchLastLogin: failed to stamp lastLoginAt (login still succeeds):', error);
+  }
 }

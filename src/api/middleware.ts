@@ -144,12 +144,40 @@ const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  * too in most cases, so its total absence on a mutating request is itself
  * anomalous for the traffic this check exists to gate, and treating
  * "no evidence" as "same-origin" would defeat the point of asking at all.
+ *
+ * `new URL(request.url).origin` is not the only origin accepted. Behind a
+ * TLS-terminating reverse proxy (nginx/Caddy in front of a self-hosted
+ * Next.js server — a very common deployment) `request.url` reflects what the
+ * proxy connected to the app with, `http://host`, while the browser that
+ * actually made the request sent `Origin: https://host`. Without a second
+ * candidate every cookie-authenticated mutation behind such a proxy — login
+ * included — would 403 with CSRF_ORIGIN_MISMATCH regardless of who asked.
+ * `BLOGPANEL_SITE_URL`, when set, is also accepted: it is already the
+ * install's own answer to "what origin is this site actually served on" —
+ * `sessionCookie()` in `auth.ts` derives the cookie's `Secure` flag from the
+ * exact same value — so treating it as a second valid origin here does not
+ * introduce a new trust source, only reuses the one that already exists.
+ * Everything else about the check is unchanged: `Origin` absent, or matching
+ * neither candidate, is still refused.
  */
 export function requireSameOrigin(request: Request, principal: Principal): NextResponse<ApiErrorResponse> | null {
   if (principal.kind !== 'user') return null;
   if (!MUTATING.has(request.method.toUpperCase())) return null;
   const origin = request.headers.get('origin');
-  if (origin && origin === new URL(request.url).origin) return null;
+  if (origin) {
+    if (origin === new URL(request.url).origin) return null;
+
+    const siteUrl = getEnvConfig().BLOGPANEL_SITE_URL;
+    if (siteUrl) {
+      try {
+        if (origin === new URL(siteUrl).origin) return null;
+      } catch {
+        // Malformed BLOGPANEL_SITE_URL is a configuration problem for
+        // something else to surface — it must not turn this security check
+        // into a thrown 500. Fall through to the refusal below.
+      }
+    }
+  }
   return jsonError('CSRF_ORIGIN_MISMATCH', 'Cross-origin request refused for a cookie-authenticated session', 403);
 }
 
