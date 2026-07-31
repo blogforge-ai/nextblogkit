@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Collection, MongoServerError } from 'mongodb';
 import {
   createUser, getUserByEmail, getUserById, listUsers,
-  updateUser, setUserPassword, countActiveAdmins, toPublicUser,
+  updateUser, setUserPassword, countActiveAdmins, toPublicUser, touchLastLogin,
 } from '../../src/lib/users';
 import { verifyPassword } from '../../src/lib/passwords';
 import { getCollection, ensureIndexes } from '../../src/lib/db';
@@ -186,6 +186,39 @@ describe('countActiveAdmins', () => {
     const b = await getUserByEmail('b@example.com');
     await updateUser(String(b!._id), { active: false });
     expect(await countActiveAdmins()).toBe(1);
+  });
+});
+
+describe('touchLastLogin', () => {
+  /**
+   * Fix wave, Item 3 — `touchLastLogin` runs after `auth.ts`'s `login` has
+   * already created the session; the same best-effort philosophy as
+   * `resolveSession`'s `lastSeenAt` refresh (`tests/lib/sessions.test.ts`
+   * has the identical test for that write) applies here: a transient write
+   * failure must not reject out into `login` and 500 an otherwise-successful
+   * sign-in, orphaning the session row already committed. See the identical
+   * driver-prototype-spy note in `sessions.test.ts` for why `updateOne` is
+   * stubbed at the `Collection.prototype` level rather than on an instance
+   * obtained here.
+   */
+  it('swallows a rejected write and warns, rather than throwing', async () => {
+    const user = await createUser(input({ email: 'touchfail@example.com' }));
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const updateSpy = vi
+      .spyOn(Collection.prototype, 'updateOne')
+      .mockRejectedValueOnce(new Error('transient write failure'));
+
+    try {
+      await expect(touchLastLogin(String(user._id))).resolves.toBeUndefined();
+      expect(warnSpy).toHaveBeenCalled();
+    } finally {
+      updateSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+
+    // The failed write never persisted.
+    expect((await getUserById(String(user._id)))?.lastLoginAt).toBeUndefined();
   });
 });
 

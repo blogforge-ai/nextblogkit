@@ -1,8 +1,9 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { requireAuth, requireSameOrigin, parseCookieHeader } from '../../src/api/middleware';
 import { createUser, updateUser } from '../../src/lib/users';
 import { createSession, SESSION_COOKIE_NAME } from '../../src/lib/sessions';
 import { getCollection, createApiToken } from '../../src/lib/db';
+import { resetEnvCache } from '../../src/lib/config';
 
 const API_KEY = 'test-api-key-that-is-at-least-32-characters-long';
 
@@ -92,6 +93,57 @@ describe('requireSameOrigin', () => {
   it('ignores safe methods', () => {
     const req = new Request('https://site.test/api/blog/posts', { headers: { origin: 'https://evil.test' } });
     expect(requireSameOrigin(req, userPrincipal)).toBeNull();
+  });
+
+  /**
+   * Fix wave, Item 1 — behind a TLS-terminating reverse proxy (nginx/Caddy
+   * in front of a self-hosted Next.js server), `request.url` reflects what
+   * the proxy connected to the app with (`http://host`), not what the
+   * browser actually sent `Origin` for (`https://host`). Without a second
+   * candidate origin, every cookie-authenticated mutation behind such a
+   * proxy — including `POST /auth/login` — would 403 with
+   * CSRF_ORIGIN_MISMATCH no matter who asked. `BLOGPANEL_SITE_URL` is the
+   * accepted second candidate, since it is already the canonical "what
+   * origin is this site served on" value (`sessionCookie()`'s `Secure` flag
+   * in `auth.ts` derives from the very same variable).
+   */
+  describe('BLOGPANEL_SITE_URL as a second accepted origin (proxy TLS termination)', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+      resetEnvCache();
+    });
+
+    it('allows an https Origin when the request URL is http but BLOGPANEL_SITE_URL matches', () => {
+      vi.stubEnv('BLOGPANEL_SITE_URL', 'https://site.test');
+      resetEnvCache();
+      const req = new Request('http://site.test/api/blog/posts', {
+        method: 'POST',
+        headers: { origin: 'https://site.test' },
+      });
+      expect(requireSameOrigin(req, userPrincipal)).toBeNull();
+    });
+
+    it('still refuses an unrelated foreign Origin even with BLOGPANEL_SITE_URL set', () => {
+      vi.stubEnv('BLOGPANEL_SITE_URL', 'https://site.test');
+      resetEnvCache();
+      const req = new Request('http://site.test/api/blog/posts', {
+        method: 'POST',
+        headers: { origin: 'https://evil.test' },
+      });
+      const res = requireSameOrigin(req, userPrincipal);
+      expect(res?.status).toBe(403);
+    });
+
+    it('behaves exactly as before when BLOGPANEL_SITE_URL is unset', () => {
+      vi.stubEnv('BLOGPANEL_SITE_URL', '');
+      resetEnvCache();
+      const req = new Request('http://site.test/api/blog/posts', {
+        method: 'POST',
+        headers: { origin: 'https://site.test' },
+      });
+      const res = requireSameOrigin(req, userPrincipal);
+      expect(res?.status).toBe(403);
+    });
   });
 });
 

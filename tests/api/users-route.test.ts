@@ -66,6 +66,19 @@ describe('PUT /users', () => {
     expect((await getUserByEmail('solo@example.com'))!.active).toBe(true);
   });
 
+  // Fix wave, Item 2 — the lockout guard (src/api/users.ts) refuses BOTH
+  // `active: false` and a role change away from 'admin' for the last active
+  // admin (`willDeactivate || willDemote`). Only the deactivate arm had a
+  // test; this pins the demote arm, which `|| willDemote` being dropped
+  // entirely would still pass every other test in this suite.
+  it('refuses to demote the last active admin, and leaves the stored role unchanged', async () => {
+    const admin = await createUser({ email: 'solo-demote@example.com', name: 'Solo', role: 'admin', password: 'a-long-enough-password' });
+    const res = await PUT(req('PUT', { role: 'editor' }, `?id=${admin._id}`));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe('LAST_ACTIVE_ADMIN');
+    expect((await getUserByEmail('solo-demote@example.com'))!.role).toBe('admin');
+  });
+
   it('refuses a cross-origin cookie mutation but allows the Bearer one', async () => {
     const admin = await createUser({ email: 'a@example.com', name: 'A', role: 'admin', password: 'a-long-enough-password' });
     const { token } = await createSession(String(admin._id));

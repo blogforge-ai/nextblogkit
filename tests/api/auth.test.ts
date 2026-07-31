@@ -1,8 +1,10 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { Collection } from 'mongodb';
 import { POST, GET } from '../../src/api/auth';
 import { createUser, updateUser } from '../../src/lib/users';
 import { getCollection } from '../../src/lib/db';
 import { SESSION_COOKIE_NAME, resolveSession } from '../../src/lib/sessions';
+import { resetEnvCache } from '../../src/lib/config';
 
 const ctx = (action: string) => ({ params: Promise.resolve({ action }) });
 const post = (action: string, body: unknown, cookie?: string) =>
@@ -51,6 +53,34 @@ describe('POST /auth/login', () => {
     expect(bodies[0]).toEqual(bodies[1]);
     expect(bodies[1]).toEqual(bodies[2]);
     expect(cookieFrom(wrong)).not.toContain(`${SESSION_COOKIE_NAME}=`);
+  });
+
+  /**
+   * Fix wave, Item 3 — `touchLastLogin` (`src/lib/users.ts`) runs after the
+   * session has already been created. Before the fix, an unwrapped
+   * `updateOne` there meant a transient write failure rejected out into this
+   * route and 500'd an otherwise-successful login, orphaning the session row
+   * already committed. `Collection.prototype.updateOne` is stubbed at the
+   * driver-class level (see the identical note in `tests/lib/sessions.test.ts`)
+   * so the very next `updateOne` call — `touchLastLogin`'s — rejects.
+   */
+  it('still succeeds when the lastLoginAt write fails', async () => {
+    const updateSpy = vi
+      .spyOn(Collection.prototype, 'updateOne')
+      .mockRejectedValueOnce(new Error('transient write failure'));
+
+    let res: Response;
+    try {
+      res = await post('login', { email: 'priya@example.com', password: 'a-long-enough-password' });
+    } finally {
+      updateSpy.mockRestore();
+    }
+
+    expect(res.status).toBe(200);
+    const cookie = cookieFrom(res);
+    expect(cookie).toContain(`${SESSION_COOKIE_NAME}=`);
+    const token = cookie.split(`${SESSION_COOKIE_NAME}=`)[1].split(';')[0];
+    expect(await resolveSession(token)).not.toBeNull();
   });
 });
 
@@ -149,5 +179,46 @@ describe('requireSameOrigin is wired into every auth mutation', () => {
     // The old password must still work — the refused request must not have
     // rotated it.
     expect((await post('login', { email: 'priya@example.com', password: 'a-long-enough-password' })).status).toBe(200);
+  });
+});
+
+/**
+ * Fix wave, Item 1 — behind a TLS-terminating reverse proxy (nginx/Caddy in
+ * front of a self-hosted Next.js server, a very common deployment),
+ * `request.url` is `http://host` while the browser's `Origin` header is
+ * `https://host`. Before this fix that mismatch 403'd EVERY
+ * cookie-authenticated mutation, including this one — password login was
+ * dead on arrival behind such a proxy, and the still-working API-key path
+ * masked the diagnosis. `BLOGPANEL_SITE_URL`, when set to the public origin,
+ * is now also accepted.
+ */
+describe('POST /auth/login behind a TLS-terminating reverse proxy', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetEnvCache();
+  });
+
+  it('succeeds when the request URL is http but Origin and BLOGPANEL_SITE_URL are both https', async () => {
+    vi.stubEnv('BLOGPANEL_SITE_URL', 'https://site.test');
+    resetEnvCache();
+    const res = await POST(new Request('http://site.test/api/blog/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://site.test' },
+      body: JSON.stringify({ email: 'priya@example.com', password: 'a-long-enough-password' }),
+    }), ctx('login'));
+    expect(res.status).toBe(200);
+    expect(cookieFrom(res)).toContain(`${SESSION_COOKIE_NAME}=`);
+  });
+
+  it('still refuses an unrelated foreign Origin even with BLOGPANEL_SITE_URL set', async () => {
+    vi.stubEnv('BLOGPANEL_SITE_URL', 'https://site.test');
+    resetEnvCache();
+    const res = await POST(new Request('http://site.test/api/blog/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://evil.test' },
+      body: JSON.stringify({ email: 'priya@example.com', password: 'a-long-enough-password' }),
+    }), ctx('login'));
+    expect(res.status).toBe(403);
+    expect((await res.json()).error.code).toBe('CSRF_ORIGIN_MISMATCH');
   });
 });
