@@ -61,6 +61,25 @@ export default function Home() {
         </article>
 
         <article className="card">
+          <h3>Static pages, instant updates</h3>
+          <p>
+            Blog pages are statically rendered and cached, with pagination at clean paths like
+            /blog/page/2. The admin API revalidates affected pages the instant anything changes —
+            live before the response returns — with a 5-minute safety net behind it.
+          </p>
+        </article>
+
+        <article className="card">
+          <h3>Thirteen page layouts</h3>
+          <p>
+            Nine blog-listing layouts (grid, list, magazine, minimal, masonry, split, newspaper,
+            mosaic, timeline) and four post layouts (classic, centered, split-header, minimal),
+            picked visually from Settings → Appearance. The choice applies site-wide and goes live
+            the moment you save.
+          </p>
+        </article>
+
+        <article className="card">
           <h3>SEO that scores itself</h3>
           <p>
             Meta tags, Open Graph, Twitter cards, a linked JSON-LD entity graph, sitemap, RSS —
@@ -86,10 +105,11 @@ export default function Home() {
         </article>
 
         <article className="card">
-          <h3>Roles & audit</h3>
+          <h3>Accounts & audit</h3>
           <p>
-            Tokens are admin, editor or author; authors touch only their own posts. Every change
-            is recorded with who and when, with configurable retention.
+            Team members sign in with email and password, not a shared API key — each as admin,
+            editor or author. Deactivate someone and every session they hold is revoked instantly.
+            Every change is still recorded with who and when, with configurable retention.
           </p>
         </article>
 

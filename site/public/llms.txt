@@ -1,6 +1,6 @@
 # Next BlogPanel
 
-> A complete, drop-in blog engine for Next.js: admin panel, block editor, SEO and AEO engine (llms.txt, IndexNow, OG cards, JSON-LD entity graph), redirects, roles and audit — all backed by the user's own MongoDB. MIT licensed, installed as the npm package `next-blogpanel`.
+> A complete, drop-in blog engine for Next.js: statically rendered blog pages with instant on-publish revalidation, nine listing and four post layout variants, a block editor and admin panel, SEO and AEO engine (llms.txt, IndexNow, OG cards, JSON-LD entity graph), redirects, team accounts with roles, and an audit log — all backed by the user's own MongoDB. MIT licensed, installed as the npm package `next-blogpanel`.
 
 ## Docs
 
