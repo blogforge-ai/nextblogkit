@@ -234,6 +234,7 @@ If it filters everything out, the component renders nothing at all, as it alread
 import {
   AdminLayout, Dashboard, PostList, PostEditor, MediaLibrary,
   CategoryManager, SettingsPage, SEOPanel, AuditLog,
+  UserManager, ProfilePage,
   useAdminApi, setApiBase, setBasePath, getBasePath,
 } from 'next-blogpanel/admin';
 ```
@@ -270,9 +271,16 @@ export default function AdminBlogLayout({ children }: { children: React.ReactNod
 
 ### Authentication
 
-On first visit the panel prompts for `BLOGPANEL_API_KEY` and validates it with `GET ${apiPath}/settings` before accepting it. A valid key is kept in `sessionStorage` under `blogpanel_api_key` and re-validated on every page load; an invalid or revoked key is cleared and you are asked again. Signing out removes the key.
+Two independent login paths, since 1.4.0 — email and password by default, with a toggle ("Use an API key instead") to the previous flow:
 
-The key never leaves the browser except as a Bearer header, and `sessionStorage` means it is gone when the tab closes.
+- **Email and password.** Posts to `${apiPath}/auth/login`; on success the server sets an `HttpOnly` session cookie (see [api.md — Auth](api.md#auth)) that the browser attaches automatically from then on — this component never sees or stores the credential itself.
+- **API key.** Unchanged since before 1.4.0: the panel validates the key with `GET ${apiPath}/settings` before accepting it, keeps it in `sessionStorage` under `blogpanel_api_key`, and re-validates it on every page load; an invalid or revoked key is cleared and you are asked again. The key never leaves the browser except as a Bearer header, and `sessionStorage` means it is gone when the tab closes. Pass `apiKey` to skip the prompt (still validated against the server the same way), or use the in-panel toggle. This is also the master-key bootstrap path — see [configuration.md — Accounts](configuration.md#accounts) — and the toggle that reaches it is never removed.
+
+On mount, the panel checks for an existing session first (`GET ${apiPath}/auth/me`, `credentials: 'same-origin'`); only if that fails does it fall back to validating a stored or passed-in API key — so a browser holding both a valid session cookie and a remembered key resolves as the session.
+
+Signing out calls `POST ${apiPath}/auth/logout` for a session-authenticated user (best-effort: local state is cleared either way, but a failed or unconfirmed server-side call surfaces a non-blocking warning, since the `HttpOnly` cookie can only actually be cleared by the server's response arriving) and simply clears the stored key for a key-authenticated one; either way you land back on the login screen.
+
+**Users** and **Profile** are new nav items. **Users** (admin-only, gated server-side on `users:write`) is listed unconditionally, the same rough edge **Audit Log** has: the panel does not yet know the signed-in principal's role client-side, so a non-admin who clicks it reaches the page and gets a `403` from the API rather than never seeing the link. **Profile** is hidden entirely when signed in with an API key — a master key or Bearer token has no profile of its own — and shown otherwise.
 
 ### The pages
 
@@ -286,7 +294,9 @@ The key never leaves the browser except as a Bearer header, and `sessionStorage`
 | `RedirectManager` | Table of redirects (from → to, status code, source, who, when) with delete, plus a create form for manual ones |
 | `SettingsPage` | Site name, site URL, posts per page, API token management, and **Crawlers & AI** (per-bot allow/block, llms.txt summary, OG card colors, IndexNow switch) |
 | `SEOPanel` | Meta title, description, focus keyword, and the 24-check score — 17 SEO checks plus 7 AEO checks under their own heading. Embedded in `PostEditor`. |
-| `AuditLog` | Every recorded mutation of posts, categories, media, settings, tokens and redirects — who, what, when |
+| `AuditLog` | Every recorded mutation of posts, categories, media, settings, tokens, redirects and user accounts — who, what, when |
+| `UserManager` | Team-account management: create (email, name, role, temporary password), change role, deactivate/reactivate, reset password, resync bylines. No delete. |
+| `ProfilePage` | Self-service: edit your own name/avatar/bio/url, change your own password. The one admin page every role, including `author`, can fully use. |
 
 ### `RedirectManager`
 
@@ -332,7 +342,33 @@ The `action` column is a superset of the permission names: an `author` editing a
 
 **On an upgrade you have to add the page and its route yourself.** `app/admin/blog/audit/page.tsx` and `app/api/blog/audit/route.ts` are new files in the `init` scaffold; a project that upgraded from 1.1.x has neither, and `AdminLayout` links to the page regardless — so the nav item leads to a 404 until you add them. Both files and the exact steps are in [api.md — Upgrading to 1.2.0](api.md#upgrading-to-120).
 
-**Known limitation: the nav item is shown to every role, not just `admin`.** `AdminLayout`'s sidebar lists "Audit Log" unconditionally alongside every other page. An `editor` or `author` who clicks it reaches the page and gets a `403` from the API rather than never seeing the link at all. This is because the admin panel currently has no way to learn the signed-in principal's role: it authenticates with a bearer key kept in `sessionStorage`, validated on each load with a bare `GET /settings` whose response is only checked for `res.ok`, and no route today reports the calling principal's role back to the client. Closing this properly means adding a "who am I" response somewhere the panel can read on login — not done as part of this release. It is a real, if minor, rough edge: don't be surprised if a non-admin token sees the link and hits a permission wall.
+**Known limitation: the nav item is shown to every role, not just `admin`.** `AdminLayout`'s sidebar lists "Audit Log" unconditionally alongside every other page, and — for the identical reason — so does **Users** (`UserManager`'s nav item, also admin-only; see below). An `editor` or `author` who clicks either reaches the page and gets a `403` from the API rather than never seeing the link at all. Since 1.4.0 there *is* a route that reports the calling principal's role back to the client — `GET /auth/me` (see [api.md — Auth](api.md#auth)) — but two things keep it from closing this gap: `AdminLayout` calls it only to restore session state and to decide whether to show the unrelated **Profile** item, not to filter Users or Audit Log by `role`; and a caller signed in with the API key or master key never calls `/auth/me` at all — that path only pings `GET /settings` and checks `res.ok`, so it has no role signal to filter on even for the two items it could already tell are admin-only. Closing this properly means wiring role through for both paths — not done as part of this release. It is a real, if minor, rough edge: don't be surprised if a non-admin sees either link and hits a permission wall.
+
+### `UserManager`
+
+```tsx
+import { UserManager } from 'next-blogpanel/admin';
+```
+
+The admin surface for `src/api/users.ts` — new in 1.4.0. A create form (email, name, a role `<select>` defaulting to `author`, and a temporary password field with a "Generate" button that produces a 16-character password from an alphabet with the visually-ambiguous characters removed) above a table of every account: email, name, a role `<select>` that saves on change, an active/inactive badge, last login, and per-row actions. Modeled on `RedirectManager`'s fetch-on-mount table/create-form/error shape, with the reveal-once secret flow lifted from `SettingsPage`'s API-tokens section — a temporary password, whether from creation or a reset, is shown exactly once with a copy button and is never held in component state beyond that.
+
+Per-row actions: **Deactivate** / **Reactivate** (confirms first — deactivating signs the account out everywhere and blocks login immediately), **Reset password** (confirms, generates a fresh temporary password, revokes every session that account holds), and **Resync bylines** (confirms — the dialog states plainly that this overwrites already-published posts' bylines — then reports how many posts actually changed; see [api.md — Bylines](api.md#bylines)). A refusal to deactivate or demote the **last active admin** (`400 LAST_ACTIVE_ADMIN`, see [api.md — Users](api.md#users)) surfaces as the same error-banner text every other refusal here does — the form does not pre-emptively detect or warn about this case client-side, it relies on the server's refusal and shows its message.
+
+Successful actions that report a result — currently only Resync bylines — render through a distinct success notice rather than the error banner, so a successful admin action never reads as a failure.
+
+**On an upgrade you have to add the page and its route yourself**, the same trap `AuditLog` and `RedirectManager` shipped with. See [api.md — Upgrading to 1.4.0](api.md#upgrading-to-140).
+
+### `ProfilePage`
+
+```tsx
+import { ProfilePage } from 'next-blogpanel/admin';
+```
+
+Self-service, new in 1.4.0 — the one admin page every role can fully use, `author` included, since it needs no `users:write` grant. Two independent cards: **Profile** (name, avatar URL, bio, profile URL — email is shown but not editable) saving via `PUT /users?self=1`, and **Password** (current + new) posting to `POST /auth/change-password`. The two cards are independent — either can fail without the other — with their own error and saved/changed state.
+
+Determines what to show by calling `GET /auth/me` itself, the same self-sufficient fetch-on-mount pattern `RedirectManager` uses for its own data rather than receiving it as a prop: a session-authenticated caller sees the two cards, pre-filled from their current profile; a master-key or API-token caller sees a plain message explaining they have no profile or password of their own and should sign in with email and password instead.
+
+**On an upgrade you have to add the page and its route yourself** — see [api.md — Upgrading to 1.4.0](api.md#upgrading-to-140).
 
 ## Editor
 

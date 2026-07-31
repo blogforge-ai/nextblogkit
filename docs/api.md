@@ -13,14 +13,17 @@ curl -X POST http://localhost:3000/api/blog/posts \
   -d '{"title":"My Post","status":"published"}'
 ```
 
-Two kinds of credential are accepted:
+Three kinds of credential are accepted:
 
 - **The master key**, `BLOGPANEL_API_KEY`. Always treated as `admin` and bypasses every permission check — the break-glass credential. There is no way to scope it down.
 - **Generated tokens**, created via `POST /tokens`. Each one carries a role (`admin`, `editor` or `author`, chosen at creation) that decides what it may do — see [Roles and permissions](#roles-and-permissions) below. Useful for CI, n8n, and other external integrations, and revocable without rotating the master key.
+- **A signed-in team account's session cookie**, new in 1.4.0. Set by `POST /auth/login` (see [Auth](#auth)) and attached automatically by the browser on every same-origin request — nothing to pass by hand. Carries a role from the account's own `role` field and reaches every permission check, ownership rule and audit write the same way a token does — see [The third principal: signed-in users](#the-third-principal-signed-in-users) below.
 
 Generated tokens are issued with an `nbk_` prefix — legacy naming from the package's previous identity, kept so that tokens issued before 1.0 keep validating. Only the SHA-256 hash is stored; the plaintext is shown once at creation and never again.
 
-Missing header returns `401 UNAUTHORIZED`. Wrong credential returns `403 FORBIDDEN`. An authenticated principal whose role does not grant the action it attempted also returns `403 FORBIDDEN`, naming the principal and the action in the message body.
+Credentials are tried in a fixed order — master key, then Bearer token, then session cookie — so an existing Bearer-authenticated caller resolves exactly as it always has, and a request carrying both a valid cookie and the master key resolves as master.
+
+Missing everything — no `Authorization` header and no usable session cookie — returns `401 UNAUTHORIZED`. A Bearer credential that matches neither the master key nor a live token returns `403 FORBIDDEN`. A session cookie that cannot be resolved — unknown token, expired, or the account has since been deactivated — is treated exactly like no credential at all rather than reported as a distinct error, so it carries no more information to a prober than a missing one would; with no `Authorization` header either, that comes back as the same `401 UNAUTHORIZED`. An authenticated principal whose role does not grant the action it attempted also returns `403 FORBIDDEN`, naming the principal and the action in the message body.
 
 ### What is public
 
@@ -54,18 +57,39 @@ Every generated token has a role: `admin`, `editor` or `author`. The master key 
 | `tokens:write` | ✓ | ✗ | ✗ |
 | `audit:read` | ✓ | ✗ | ✗ |
 | `redirects:write` | ✓ | ✓ | ✗ |
+| `users:write` | ✓ | ✗ | ✗ |
 
 This is the exact `GRANTS` table in `src/lib/permissions.ts` — the single source of truth. An action absent from a role's row is refused for that role; there is no implicit fallback. In short:
 
 - **`admin`** — everything.
-- **`editor`** — everything except settings, tokens and the audit log. Can create, update, delete and publish any post, own or not, and can create and delete redirects.
-- **`author`** — can create posts, upload media, and publish (see the note on `posts:publish` below). Cannot delete anything, cannot touch categories, media belonging to others, settings, tokens, the audit log or redirects. Can only *update* posts they own — see Ownership below.
+- **`editor`** — everything except settings, tokens, the audit log, and team accounts. Can create, update, delete and publish any post, own or not, and can create and delete redirects.
+- **`author`** — can create posts, upload media, and publish (see the note on `posts:publish` below). Cannot delete anything, cannot touch categories, media belonging to others, settings, tokens, the audit log, redirects, or team accounts. Can only *update* posts they own — see Ownership below.
 
 `posts:publish` is not gated by a separate endpoint — there is no `PATCH /posts/:id/publish` route. Publishing a post means setting `status: "published"` through `POST /posts` (gated on `posts:create`) or `PUT /posts?id=` (gated on `posts:update:any`, with the ownership fallback below for authors). The grant exists so a future dedicated publish action has somewhere to plug in without a matrix change.
+
+`users:write` (managing team accounts — who else can sign in, and as what role) is admin-only for the same reason `tokens:write` is: a non-admin who could create or promote accounts could hand themselves `admin` through a second account, making every other row in this table advisory. See [Users](#users).
 
 ### No `tokens:read` — listing tokens requires `tokens:write`
 
 `GET /tokens` is gated on `tokens:write`, not a read-only action — there is no `tokens:read` in the permission table. This is deliberate: the response includes every token's name, prefix and role, and listing tokens is treated as admin business rather than a lesser, readable-by-more-roles action. Adding a fourth token action for one read route was judged not worth it; the write grant doubles as the read gate. Practically, this means `editor` and `author` tokens cannot see the token list at all, only `admin` tokens and the master key can.
+
+### No `users:read` either
+
+`GET /users` is gated on `users:write`, exactly the same shape as tokens above and for the same reason: the response is every team member's email and role, which is treated as admin business rather than a lesser, readable-by-more-roles action. There is one narrow exception, not a general read tier: `PUT /users?self=1` lets any signed-in account read and edit its *own* row without `users:write` — see [Self-service](#self-service-put-usersself1) under [Users](#users).
+
+### The third principal: signed-in users
+
+Since 1.4.0, a request can be authenticated by a team account's session cookie instead of a Bearer credential — see [Auth](#auth) and [Users](#users) below for how an account signs in and how one is created. Nothing above this paragraph changes to accommodate it: `Principal` gained a third member, `{ kind: 'user', id, email, name, role }`, and every permission check, ownership rule and audit write already worked in terms of `role` and `id`, which a `user` principal carries exactly like a `token` does. A signed-in `author` is checked against `posts:update:any` and the ownership fallback the same way an `author`-role API token is; a signed-in `admin`'s `PUT /settings` is checked against `settings:write` the same way the master key's is; every mutation a signed-in user makes is written to `nbk_audit` with `principal.kind: "user"` and their name — see [Audit](#audit).
+
+One thing a session carries that a Bearer credential does not: an ambient cookie the browser attaches automatically, which is what [CSRF](#csrf) below exists to guard against.
+
+### CSRF
+
+A session cookie is sent by the browser automatically, on same-origin *and* cross-site requests alike — that is what makes it convenient, and also what makes it a target. Every mutating method (`POST`, `PUT`, `PATCH`, `DELETE`) authenticated by a session cookie additionally requires an `Origin` header matching the request's own origin. A mismatch — or a missing `Origin` header, treated as anomalous rather than waved through — is refused with `403 CSRF_ORIGIN_MISMATCH`, a distinct code so the failure is diagnosable from the response body alone.
+
+**Bearer-token requests — the master key or a generated token — are exempt.** They carry no ambient credential a cross-site page could ride along with, so there is nothing for this check to protect and no reason to fail CI pipelines or scripts over it. `SameSite=Lax` on the session cookie already blocks the classic cross-site form-post case; this check is defence in depth for the fetch/XHR case `SameSite=Lax` does not cover.
+
+Wired into every mutating route in this document, including `POST /auth/login` itself: a cross-site page can trigger a plain `POST` with nothing more than an HTML form, and a login endpoint is a mutation like any other — it just has no session yet to check the `Origin` *of*, so it is checked against a placeholder principal that exists solely to route it through the same rule. This is what stops "login CSRF" — a cross-site page silently submitting an attacker's own credentials so the victim's browser ends up holding a session for an account that isn't theirs.
 
 ### Ownership
 
@@ -320,17 +344,89 @@ Fields: `postsPerPage`, `defaultAuthor`, `defaultOgImage`, `commentSystem` (`non
 
 All three require `tokens:write`, which only `admin` (and the master key) hold — see the [roles table](#roles-and-permissions). **This is a change from 1.1.x**: previously only the master key could manage tokens at all; now an `admin`-role token can too. See [Upgrading to 1.2.0](#upgrading-to-120).
 
+## Auth
+
+Scaffolded at `{apiPath}/auth/[action]`, dispatching on the `action` path segment. New in 1.4.0.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/api/blog/auth/login` | Email + password → a session, set as an `nbk_session` cookie |
+| POST | `/api/blog/auth/logout` | Ends the current session |
+| GET | `/api/blog/auth/me` | The signed-in principal |
+| POST | `/api/blog/auth/change-password` | Rotate your own password |
+
+### `POST /auth/login`
+
+```json
+{ "email": "priya@example.com", "password": "correct horse battery staple" }
+```
+
+Every failure — an email with no account, the right email with the wrong password, and a *deactivated* account's correct password — returns the exact same `401` with code `INVALID_CREDENTIALS` and message `"Invalid email or password"`. This is deliberate: a distinct message or status for any one of those three would let a caller learn which addresses have accounts on this install. The unknown-email path still runs a full scrypt verification against a fixed dummy hash before returning, so it costs the same tens-of-milliseconds a real password check does — without that, "no such user" would return in microseconds while "wrong password" pays for a real check, and that timing gap alone would be enough to enumerate accounts even with an identical response body.
+
+On success: stamps `lastLoginAt`, creates a session, and responds with the account's public profile (`_id`, `email`, `name`, `avatar?`, `bio?`, `url?`, `role`, `active`, `createdAt`, `passwordChangedAt`, `lastLoginAt?` — never the password hash or salt) plus a `Set-Cookie` header for `nbk_session`: `HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age` matching the session's remaining lifetime, and `Secure` whenever `BLOGPANEL_SITE_URL` starts with `https://` (so it still works over plain `http://localhost` in local development). See [configuration.md — Accounts](configuration.md#accounts) for how long a session lasts and what ends one early.
+
+`email` is matched case-insensitively; it is stored lowercased.
+
+### `POST /auth/logout`
+
+Requires an authenticated caller like every other route here — an entirely unauthenticated request gets the normal `401`/`403`, not a quiet success. Once authenticated, it deletes the session row named by the `nbk_session` cookie (a no-op if that cookie is missing or already stale — deleting an unknown row is not an error) and clears the cookie, always returning `{ "loggedOut": true }` for the caller that reached it.
+
+### `GET /auth/me`
+
+The signed-in principal, or `401`. For a session-authenticated caller, the same public-profile shape `login` returns above. For the master key or a Bearer token, the bare principal it resolved to instead — `{ "kind": "master" }` or `{ "kind": "token", "id", "name", "role" }` — since neither has an `nbk_users` row to describe. This doubles as how the admin panel's Profile page tells a key-authenticated visitor it has no profile to show them.
+
+### `POST /auth/change-password`
+
+```json
+{ "currentPassword": "correct horse battery staple", "newPassword": "a different, still-long-enough password" }
+```
+
+Requires the caller's current password — a wrong one is `400 INVALID_PASSWORD`. Requires a session-authenticated caller specifically: a master key or Bearer token has no password of its own to change and gets `403`. A new password under 12 characters is refused with a field-level `VALIDATION_ERROR` message. On success, rotates the stored hash and `passwordChangedAt`, and revokes every *other* session this account holds — the one that made this request is spared, so changing your password does not also sign you out of the request that changed it.
+
+## Users
+
+Scaffolded at `{apiPath}/users`. New in 1.4.0 — team-account management: who else can sign in to this panel, and as what role.
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/api/blog/users` | List every team account. Requires `users:write` — see [No `users:read` either](#no-usersread-either). |
+| POST | `/api/blog/users` | Create — `{ email, name, role, password }`. `password` is a temporary one the admin hands over out of band; it is never echoed back. Returns `201`. Requires `users:write`. |
+| PUT | `/api/blog/users?id=<id>` | Update — `{ name?, avatar?, bio?, url?, role?, active? }`. Requires `users:write`. |
+| PUT | `/api/blog/users?self=1` | Self-service — see below. Requires a session-authenticated caller (any role); no `users:write`. Refused for the master key or a Bearer token. |
+| POST | `/api/blog/users?action=reset-password&id=<id>` | Admin sets a new password for someone else — `{ password }`. Requires `users:write`. |
+| POST | `/api/blog/users?action=resync-bylines&id=<id>` | Re-takes the byline snapshot on every post this account owns — see [Bylines](#bylines) below. Requires `users:write`. |
+
+**There is no `DELETE`.** A team account is referenced by `ownerId` on every post it ever created and by the acting principal's id on every audit entry it ever produced; removing the row would orphan both. Taking an account away is `PUT { active: false }` instead — every session it already holds is revoked immediately, and a live session it still has is refused on its very next request regardless (`requireAuth` checks `active` on every lookup, not only at login). Reactivating (`{ active: true }`) does not restore those old sessions; the person signs in again.
+
+`email` cannot be changed through `PUT` — it is the login identifier and is fixed at creation. Sending one is silently ignored (logged server-side, not surfaced as an error) rather than applied; the same is true of any field outside the six `updateUser` recognises.
+
+### The last active admin can't be locked out this way
+
+`PUT /users` refuses to deactivate or demote the last active `admin` — `400 LAST_ACTIVE_ADMIN`. "Active admin" (`role: 'admin', active: true`) is counted freshly on every such request, so the guard only engages when the request would actually leave zero standing admins; demoting or deactivating any admin while at least one other stays active and `admin` goes through as normal.
+
+This is not the only safety net — the master key always authenticates as `admin` regardless of what `nbk_users` contains, which is the guaranteed way back in for cases this guard cannot cover (a forgotten password, say). See [configuration.md — Accounts](configuration.md#accounts).
+
+### Self-service (`PUT /users?self=1`)
+
+Any signed-in account — `author` included, with no `users:write` grant — can update their own `name`, `avatar`, `bio` and `url` this way. `role` and `active` are accepted by the same request schema (it is shared with the admin path above) but silently dropped before the update is applied, never reaching the database — even a request body carrying `{ "role": "admin" }` alongside a legitimate name change has `role` ignored. The account edited is always the caller's own (from the session, not an `id` query parameter), so there is no way to reach this path and edit someone else's row. A master key or Bearer token gets `400` — neither has an `nbk_users` row to be a "self" for.
+
+### Bylines
+
+`createPost` already receives the authenticated principal. When the create request doesn't specify an `author` explicitly and the caller is a signed-in team account, the post's `author` is copied from that account's profile (`name`, `avatar?`, `bio?`, `url?`) instead of falling through to the Settings default author. This is a snapshot, not a live reference: the byline is frozen at whatever the profile looked like that day, and nothing re-reads it if the account's name or avatar changes afterward.
+
+`POST /users?action=resync-bylines&id=<id>` re-takes that snapshot on demand: every post the account owns gets its `author` overwritten to match the account's *current* profile, and the response reports how many actually changed (`{ "updated": <n> }`) — a post whose byline already matches is not counted or rewritten again. This rewrites already-published bylines, deliberately and only when an admin asks for it; nothing does this automatically, since that is exactly what "snapshot" exists to prevent. It also triggers the same site-wide revalidation a Settings change does, so affected pages regenerate immediately.
+
 ## Audit
 
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/api/blog/audit` | List audit entries, newest first. Requires `audit:read` (`admin` or the master key only — `editor` and `author` get `403`). |
 
-Query parameters: `page` (1), `limit` (20), `principalId` (filter to one actor), `resourceType` (`post` \| `category` \| `media` \| `settings` \| `token`).
+Query parameters: `page` (1), `limit` (20), `principalId` (filter to one actor), `resourceType` (`post` \| `category` \| `media` \| `settings` \| `token` \| `redirect` \| `user`).
 
 `page` is clamped to a minimum of 1 and `limit` to the range 1–100. Values outside those ranges are silently clamped rather than rejected: `page=-1` would otherwise reach MongoDB as a negative skip and come back as a `500`, and `limit=0` means *unbounded* to MongoDB, so a single request would return the whole collection with `meta.totalPages` set to `Infinity`.
 
-Every mutation of a post, category, media item, setting or token writes one entry to the `nbk_audit` collection — creates, updates and deletes, across every route above. Reads never write an entry, including reads of the audit log itself: `GET /audit` cannot make itself grow.
+Every mutation of a post, category, media item, setting, token, redirect or user account writes one entry to the `nbk_audit` collection — creates, updates and deletes, across every route above, `Users` included (see [Users](#users)). Reads never write an entry, including reads of the audit log itself: `GET /audit` cannot make itself grow.
 
 An entry looks like:
 
@@ -345,16 +441,18 @@ An entry looks like:
 }
 ```
 
-`principal` is `{ "kind": "master" }` when the master key acted — it carries no `id`, `name` or `role`, because the master key has none. `resource.label` is the resource's name *at the time of the action*, stored redundantly rather than looked up later, so an entry naming a deleted post still says what was deleted.
+`principal.kind` is `"master"`, `"token"` or `"user"`. `{ "kind": "master" }` carries no `id`, `name` or `role`, because the master key has none. A `"user"` entry — a signed-in team account acted — looks exactly like the `"token"` example above but for the kind: `{ "kind": "user", "id": "...", "name": "Priya", "role": "editor" }`; `name` is the account's `name` field, not its login email. `resource.label` is the resource's name *at the time of the action*, stored redundantly rather than looked up later, so an entry naming a deleted post still says what was deleted.
 
 **`action` is not the same vocabulary as the permission table.** It records what the request actually did, and one value has no counterpart in [Roles and permissions](#roles-and-permissions):
 
 | `action` | Written when |
 |---|---|
 | `posts:update:own` | An `author` updated a post they own. This is not a grantable permission and does not appear in the roles table — an author reaches `PUT /posts` through the ownership check (`canEditPost`), never through `posts:update:any`, which `author` is explicitly denied. |
-| everything else | Identical to the permission the request was gated on: `posts:create`, `posts:update:any`, `posts:delete`, `categories:write`, `media:upload`, `media:delete`, `settings:write`, `tokens:write`, `redirects:write`. |
+| everything else | Identical to the permission the request was gated on: `posts:create`, `posts:update:any`, `posts:delete`, `categories:write`, `media:upload`, `media:delete`, `settings:write`, `tokens:write`, `redirects:write`, `users:write`. |
 
 Recording an author's edit as `posts:update:any` would put an action against a principal the permission matrix refuses it, and an admin reading the trail would reasonably conclude the matrix had been bypassed. If you filter or alert on `action`, treat it as a superset of the permission names — `import type { AuditAction } from 'next-blogpanel'` — not as `Action`.
+
+**One exception to "identical to the permission the request was gated on":** `PUT /users?self=1` — the self-service path, gated on nothing but being signed in (see [Self-service](#self-service-put-usersself1)) — is still recorded with `action: "users:write"`. Unlike `posts:update:own`, there is no separate action name carved out for it; an `author` who edits their own avatar shows up in the audit trail against the same action name an admin's account management does.
 
 **Writing an audit entry is best-effort.** If the write itself fails — the database is briefly unreachable, for instance — the mutation it is logging still succeeds; the failure is logged to the server console, not surfaced to the caller. A successful `POST /posts` is never turned into a `500` because the audit trail couldn't be updated.
 
@@ -539,6 +637,7 @@ import type { BlogListSlots, BlogPostSlots } from 'next-blogpanel/components';
 // Admin panel (client)
 import { AdminLayout, Dashboard, PostList, PostEditor } from 'next-blogpanel/admin';
 import { MediaLibrary, CategoryManager, SettingsPage, SEOPanel, AuditLog, RedirectManager } from 'next-blogpanel/admin';
+import { UserManager, ProfilePage } from 'next-blogpanel/admin';
 import { useAdminApi, setApiBase, getApiBase, setBasePath, getBasePath, setAdminPath, getAdminPath } from 'next-blogpanel/admin';
 
 // Editor (client)
@@ -558,6 +657,8 @@ export { GET } from 'next-blogpanel/api/audit';
 export { GET, PUT } from 'next-blogpanel/api/settings';
 export { GET, POST, DELETE } from 'next-blogpanel/api/tokens';
 export { GET, POST, DELETE } from 'next-blogpanel/api/redirects';
+export { GET, POST } from 'next-blogpanel/api/auth';
+export { GET, POST, PUT } from 'next-blogpanel/api/users';
 export { GET } from 'next-blogpanel/api/sitemap';
 export { GET } from 'next-blogpanel/api/rss';
 export { GET } from 'next-blogpanel/api/robots-txt';
@@ -756,6 +857,68 @@ const listingVariant = coerceListingVariant(settings.listingVariant);
 and use `listingVariant` as the `nbp-posts-<variant>` wrapper class, plus to derive `BlogCard`'s `layout`/`hideImage` props the way the scaffolded templates do (see [components.md — Listing variants](components.md#listing-variants)). The post page's equivalent is `coercePostVariant(settings.postVariant)` from the same read, used as the `nbp-post--<variant>` wrapper class (see [components.md — Post variants](components.md#post-variants)).
 
 This is the same carve-out as the ISR section above: nothing breaks on a bare version bump, but nothing new lights up either until you re-run `init` or add the one-line read yourself.
+
+### Team accounts need four new files — same trap as Audit Log and Redirects
+
+`AdminLayout`'s sidebar now renders **Users** and **Profile** nav items unconditionally, exactly like **Audit Log** did in 1.2.0 and **Redirects** did in 1.3.0 — and exactly like those cases, the pages they link to and the API routes behind them are `init` scaffolding, not part of the package. An install that upgrades the package without re-scaffolding gets both nav links pointing straight at a Next.js **404** — and because the auth routes are equally new scaffolding, the login screen's email-and-password form (shown by default — see [components.md — Authentication](components.md#authentication)) has nowhere to submit to either.
+
+Four files, by hand (adjust the `../` depth for a `src/app/` layout, same as every other scaffolded file):
+
+`app/admin/blog/users/page.tsx`
+
+```tsx
+import '../../../next-blogpanel.setup';
+import { UserManager } from 'next-blogpanel/admin';
+
+export default function AdminUsers() {
+  return <UserManager />;
+}
+```
+
+`app/admin/blog/profile/page.tsx`
+
+```tsx
+import '../../../next-blogpanel.setup';
+import { ProfilePage } from 'next-blogpanel/admin';
+
+export default function AdminProfile() {
+  return <ProfilePage />;
+}
+```
+
+`app/api/blog/auth/[action]/route.ts`
+
+```typescript
+import '../../../../next-blogpanel.setup';
+export { GET, POST } from 'next-blogpanel/api/auth';
+```
+
+`app/api/blog/users/route.ts`
+
+```typescript
+import '../../../next-blogpanel.setup';
+export { GET, POST, PUT } from 'next-blogpanel/api/users';
+```
+
+Or re-run the scaffolder with the same paths you originally used — it skips every file that already exists and writes only what is missing:
+
+```bash
+npx next-blogpanel init --blog-path /blog --admin-path /admin/blog --api-path /api/blog
+```
+
+**The master-key login path keeps working either way.** It validates against `GET /settings`, the same route (and the same `sessionStorage` flow) every version before 1.4.0 already used — untouched by any of this. What's unreachable without the four files above is specifically the new email-and-password path, the Users and Profile pages, and therefore team accounts as a whole: sessions, per-person roles, and byline snapshots.
+
+### Run the migration once more
+
+```bash
+npx next-blogpanel migrate
+```
+
+Creates the indexes `nbk_users` and `nbk_sessions` need: a unique index on `email` (so two accounts can never collide on the login identifier), indexes on `nbk_sessions.tokenHash` and `.userId` (session lookup and bulk revocation on deactivate/role/password change), and a TTL index on `nbk_sessions.expiresAt` so an expired session row is actually removed rather than left to accumulate. Safe to run on every upgrade, including ones that touch nothing described here.
+
+### Rate limiting `/auth/login` is on you
+
+Password verification uses scrypt (`src/lib/passwords.ts`) — deliberately CPU-expensive, which is what makes a stolen `passwordHash`/`passwordSalt` pair hard to brute-force offline. The unavoidable flip side: `/auth/login` is the one route in this package that does real, non-trivial CPU work per request — even a failed attempt against an unknown email pays the same cost, on purpose (see [Auth](#auth)) — which makes it the one endpoint where a request flood costs meaningfully more than the same flood against any other route. **This package does not rate-limit it.** That is a deployment-layer concern — a reverse proxy, a WAF rule, or a platform-level limiter in front of `{apiPath}/auth/login` — not something bundled into the application. See [configuration.md — Accounts](configuration.md#accounts).
 
 ## Editor slash commands
 

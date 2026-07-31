@@ -180,6 +180,37 @@ Saving Settings fires the same `settings-changed` revalidation event as any othe
 
 That only reaches pages that actually read `settings.listingVariant`/`settings.postVariant` in the first place. See [api.md — Upgrading to 1.4.0](api.md#upgrading-to-140) for what an app that upgrades without re-scaffolding needs to add by hand to get there.
 
+## Accounts
+
+Team accounts — people, not machines, signing into the admin panel with an email and password — are new in 1.4.0. Nothing here is a `next-blogpanel.config.ts` key or an environment variable: accounts live in MongoDB (`nbk_users`, `nbk_sessions`) and are managed entirely through the admin panel's **Users** and **Profile** pages, or the `{apiPath}/auth` and `{apiPath}/users` routes directly. See [api.md — Auth](api.md#auth) and [api.md — Users](api.md#users) for the endpoints, and [components.md — `UserManager`](components.md#usermanager) / [`ProfilePage`](components.md#profilepage) for the admin surfaces.
+
+### Bootstrap
+
+There is no first-run setup screen — an unauthenticated route that could create the first admin account is a bigger attack surface than asking for one extra step. The first account is created by signing into the admin panel with `BLOGPANEL_API_KEY` (the "Use an API key instead" toggle on the login screen) and using the Users page to create it, the same way every account after it is created too. From there, that person — and anyone they create — signs in with email and password; the master key stays available as a second login method for as long as `BLOGPANEL_API_KEY` stays configured.
+
+**The master key is also the way back in if you ever lock everyone else out.** It authenticates as `admin` unconditionally, independent of anything in `nbk_users` — so even in the worst case (every account deactivated, or the last admin's password forgotten with nobody else around to reset it), signing in with `BLOGPANEL_API_KEY` and using the Users page still gets you back to a working admin account. This is why the key path on the login screen is not something the panel ever removes.
+
+The Users page separately refuses one specific way to lock yourself out — deactivating or demoting the last active `admin` account, `400 LAST_ACTIVE_ADMIN` (see [api.md — Users](api.md#users)) — but that guard covers only *accounts still in a state the app can reason about*. It does nothing for a forgotten password or a lost master key, which is exactly the case the paragraph above is for.
+
+### Sessions
+
+Signing in with email and password (`POST /auth/login`) issues an `HttpOnly` cookie, `nbk_session`, valid for **30 days from the moment of login** — an absolute expiry, not a sliding window that resets on activity: using the panel daily does not push it further out, and after 30 days you sign in again regardless. Being `HttpOnly` means page JavaScript can never read it; that is the actual security improvement over the master key's `sessionStorage` flow. A `Secure` attribute is added automatically whenever `BLOGPANEL_SITE_URL` starts with `https://`, so the cookie still works over plain `http://localhost` in local development.
+
+A session is revoked immediately — not merely left to expire — when:
+
+- its owner signs out (`POST /auth/logout`);
+- an admin deactivates the account or changes its role (`PUT /users`);
+- an admin resets the account's password (`POST /users?action=reset-password`);
+- the account changes its own password (`POST /auth/change-password` — this one spares the session that made the request, so changing your password doesn't also sign you out of the request that changed it).
+
+A deactivated account's still-outstanding session is also refused on its very next request regardless of the revocation above — the session lookup checks `active` on every request, not only at login — so a deactivation takes effect immediately even for a session the revocation call somehow missed.
+
+### Rate limiting is a deployment concern
+
+Password verification uses scrypt (`N=16384, r=8, p=1`, `src/lib/passwords.ts`) — deliberately CPU-expensive, which is what makes a stolen `passwordHash`/`passwordSalt` pair hard to brute-force offline. The unavoidable flip side: `/auth/login` is the one route in this package that does real, non-trivial CPU work per request — even a failed attempt against an email with no account pays the same cost, on purpose, so the two failures can't be told apart by timing (see [api.md — Auth](api.md#auth)) — which makes it the one endpoint where a request flood costs meaningfully more than the same flood against any other route.
+
+**This package does not rate-limit it.** That is a deployment-layer concern — a reverse proxy, a WAF rule, or a platform-level limiter in front of `{apiPath}/auth/login` — not something bundled into the application, the same way no route in this package has ever been rate-limited (see [api.md — Known limitations](api.md#known-limitations) for the similarly-unbounded `page`/`limit` case elsewhere). Put a request-rate limit on this endpoint at whatever layer sits in front of your deployment.
+
 ## Crawlers & AI
 
 Five fields new in 1.3.0 control the AEO surface — `llms.txt`, `robots.txt`, generated OG cards and IndexNow. Unlike everything above, **these are not `next-blogpanel.config.ts` keys.** They live on the **Settings** document in MongoDB (`nbk_settings`), the same place `postsPerPage` and `commentSystem` already live, and are edited the same way: Settings → **Crawlers & AI** in the admin panel, or `PUT /api/blog/settings` (see [api.md](api.md#settings)). All five are optional; an install that never touches any of them gets every default below.
@@ -398,7 +429,9 @@ app/
 │   ├── categories/page.tsx         # CategoryManager
 │   ├── redirects/page.tsx          # RedirectManager
 │   ├── settings/page.tsx           # SettingsPage
-│   └── audit/page.tsx              # AuditLog
+│   ├── audit/page.tsx              # AuditLog
+│   ├── users/page.tsx              # UserManager
+│   └── profile/page.tsx            # ProfilePage
 └── api/blog/
     ├── posts/route.ts
     ├── media/route.ts
@@ -406,8 +439,10 @@ app/
     ├── categories/route.ts
     ├── settings/route.ts
     ├── tokens/route.ts
+    ├── auth/[action]/route.ts      # login, logout, me, change-password
     ├── audit/route.ts
     ├── redirects/route.ts
+    ├── users/route.ts
     ├── sitemap.xml/route.ts
     ├── rss.xml/route.ts
     ├── indexnow.txt/route.ts       # serves the IndexNow keyLocation file
