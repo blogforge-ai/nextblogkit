@@ -68,6 +68,11 @@ export function UserManager() {
   const [password, setPassword] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
+  // The success counterpart to `error` — a distinct state, not a second
+  // meaning layered onto `error`, so a successful action (currently only
+  // "Resync bylines") never renders through the `nbp-error` box. See
+  // `.nbp-success` in globals.css.
+  const [notice, setNotice] = useState('');
   const [revealed, setRevealed] = useState<RevealedSecret | null>(null);
   const [copied, setCopied] = useState(false);
   const [updatingRole, setUpdatingRole] = useState<string | null>(null);
@@ -99,6 +104,7 @@ export function UserManager() {
     if (!email.trim() || !name.trim() || !password) return;
     setCreating(true);
     setError('');
+    setNotice('');
     try {
       const res = await api.post('/users', { email: email.trim(), name: name.trim(), role, password });
       setRevealed({ label: `Temporary password for ${res.data.email}`, password });
@@ -122,6 +128,7 @@ export function UserManager() {
   const handleRoleChange = async (user: UserItem, nextRole: UserRole) => {
     setUpdatingRole(user._id);
     setError('');
+    setNotice('');
     try {
       const res = await api.put(`/users?id=${user._id}`, { role: nextRole });
       setUsers((prev) => prev.map((u) => (u._id === user._id ? res.data : u)));
@@ -144,6 +151,7 @@ export function UserManager() {
     if (!confirm(question)) return;
     setTogglingActive(user._id);
     setError('');
+    setNotice('');
     try {
       const res = await api.put(`/users?id=${user._id}`, { active: next });
       setUsers((prev) => prev.map((u) => (u._id === user._id ? res.data : u)));
@@ -164,6 +172,7 @@ export function UserManager() {
       return;
     setResettingPassword(user._id);
     setError('');
+    setNotice('');
     try {
       const generated = generateTemporaryPassword();
       await api.post(`/users?action=reset-password&id=${user._id}`, { password: generated });
@@ -184,10 +193,9 @@ export function UserManager() {
    * rewrites history: posts that already published under the old byline get
    * silently overwritten with the current one. The confirm() says so.
    *
-   * The response's `updated` count is surfaced through the same `nbp-error`
-   * notice `error` already renders — this file has no separate
-   * success/notice area, and the task is a one-shot admin action, not
-   * something that needs its own UI to report on.
+   * The response's `updated` count is surfaced through `notice` /
+   * `.nbp-success` — not `error` / `.nbp-error`. An admin who just succeeded
+   * is owed a result that doesn't read as a failure.
    */
   const handleResyncBylines = async (user: UserItem) => {
     if (
@@ -199,10 +207,11 @@ export function UserManager() {
       return;
     setResyncingBylines(user._id);
     setError('');
+    setNotice('');
     try {
       const res = await api.post(`/users?action=resync-bylines&id=${user._id}`);
       const count = res.data.updated;
-      setError(`Resynced ${count} post${count === 1 ? '' : 's'} to ${user.email}'s current byline.`);
+      setNotice(`Resynced ${count} post${count === 1 ? '' : 's'} to ${user.email}'s current byline.`);
     } catch (err: any) {
       setError(err.message || 'Failed to resync bylines');
     } finally {
@@ -235,6 +244,7 @@ export function UserManager() {
       </div>
 
       {error && <div className="nbp-error">{error}</div>}
+      {notice && <div className="nbp-success">{notice}</div>}
 
       {revealed && (
         <div className="nbp-secret-reveal">

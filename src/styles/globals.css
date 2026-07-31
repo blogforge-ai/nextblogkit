@@ -93,6 +93,24 @@
   font-family: var(--nbp-font-body);
 }
 
+/**
+ * The success counterpart to `.nbp-error` immediately above — same shape,
+ * same box model, `--nbp-success` (defined at the top of this file, unused
+ * until now) standing in for `.nbp-error`'s hardcoded red. Exists so a
+ * successful action (e.g. `UserManager`'s "Resync bylines") can report a
+ * result without borrowing the error box, which reads as a failure
+ * regardless of what text is inside it.
+ */
+.nbp-success {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: var(--nbp-success);
+  padding: 0.75rem 1rem;
+  border-radius: var(--nbp-radius);
+  margin-bottom: 1rem;
+  font-family: var(--nbp-font-body);
+}
+
 .nbp-hidden {
   display: none;
 }

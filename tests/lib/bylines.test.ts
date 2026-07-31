@@ -35,6 +35,30 @@ describe('post bylines', () => {
     expect(post.author.url).toBe('https://alice.example.com');
   });
 
+  it('user principal + a real defaultAuthor both present → the user\'s profile wins, not defaultAuthor', async () => {
+    // Regression pin for the fallback chain's order
+    // (`input.author || userAuthor || defaultAuthor || …` in `createPost`).
+    // Every other case above passes `undefined` for `defaultAuthor`, so none
+    // of them would catch an accidental reorder that put `defaultAuthor`
+    // ahead of `userAuthor` — this one supplies a real, distinct
+    // `defaultAuthor` alongside a real user principal specifically to prove
+    // the signed-in author's own profile still outranks it.
+    const user = await createUser({
+      email: 'carol@example.com',
+      name: 'Carol Author',
+      password: 'a-long-enough-password',
+      role: 'author',
+    });
+
+    const post = await createPost(
+      { title: 'T', slug: 's6', content: [], contentHTML: '' } as never,
+      { name: 'Settings Default' },
+      { kind: 'user', id: user._id.toString() }
+    );
+
+    expect(post.author).toEqual({ name: 'Carol Author' });
+  });
+
   it('token principal → falls through to defaultAuthor or { name: "Admin" }', async () => {
     const post = await createPost(
       { title: 'T', slug: 's1', content: [], contentHTML: '' } as never,

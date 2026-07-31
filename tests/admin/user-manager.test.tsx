@@ -45,6 +45,13 @@ function stubFetch(putResponse?: ApiResponse) {
   global.fetch = vi.fn(async (url: unknown, opts: RequestInit = {}) => {
     const href = String(url);
 
+    // Checked ahead of the generic create-user POST branch below: that
+    // branch assumes a JSON body with email/name/role and would throw
+    // parsing this action's bodyless POST.
+    if (href.includes('/users?action=resync-bylines') && opts.method === 'POST') {
+      return { json: async () => ({ success: true, data: { updated: 2 } }) } as Response;
+    }
+
     if (href.includes('/users') && opts.method === 'POST') {
       const body = JSON.parse(String(opts.body));
       return {
@@ -185,5 +192,19 @@ describe('UserManager', () => {
       ).toBe(true)
     );
     await waitFor(() => expect(screen.getByText(/will not be shown again/)).toBeTruthy());
+  });
+
+  it('a successful byline resync shows a success notice, not the error box', async () => {
+    stubFetch();
+    global.confirm = vi.fn(() => true);
+
+    render(<UserManager />);
+    await waitFor(() => expect(screen.getByText('admin@example.com')).toBeTruthy());
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Resync bylines' })[0]);
+
+    const notice = await waitFor(() => screen.getByText(/Resynced 2 posts/));
+    expect(notice.className).toContain('nbp-success');
+    expect(document.querySelector('.nbp-error')).toBeNull();
   });
 });
