@@ -245,6 +245,23 @@ export async function createPost(
     `createPost("${input.title}")`
   );
 
+  // A post written by a signed-in person carries that person's profile as its
+  // byline, snapshotted at creation. Loaded dynamically because src/lib/users.ts
+  // imports this module — a static import would be a cycle.
+  let userAuthor: BlogPost['author'] | undefined;
+  if (principal?.kind === 'user') {
+    const { getUserById } = await import('./users');
+    const author = await getUserById(principal.id);
+    if (author) {
+      userAuthor = {
+        name: author.name,
+        ...(author.avatar ? { avatar: author.avatar } : {}),
+        ...(author.bio ? { bio: author.bio } : {}),
+        ...(author.url ? { url: author.url } : {}),
+      };
+    }
+  }
+
   const now = new Date();
   const doc = {
     title: input.title,
@@ -256,7 +273,7 @@ export async function createPost(
     coverImage: input.coverImage,
     categories,
     tags: input.tags || [],
-    author: input.author || defaultAuthor || { name: 'Admin' },
+    author: input.author || userAuthor || defaultAuthor || { name: 'Admin' },
     seo: {
       ogType: 'article',
       noIndex: false,
